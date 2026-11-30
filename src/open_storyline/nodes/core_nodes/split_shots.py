@@ -39,6 +39,10 @@ DEFAULT_SPLIT_POINT_MINIMUM_GAP_SECONDS = 1e-3
 DEFAULT_MIN_SHOT_DURATION_MILLISECONDS = 1000
 DEFAULT_MAX_SHOT_DURATION_MILLISECONDS = 30000
 
+# 分块推理参数：控制单次送入模型的数据量，避免长视频把内存吃满
+SCENE_DETECTION_CHUNK_SECONDS = 180.0
+SCENE_DETECTION_CHUNK_OVERLAP_SECONDS = 2.0
+
 CLIP_ID_NUMBER_WIDTH = 4
 MILLISECONDS_PER_SECOND = 1000.0
 
@@ -110,6 +114,101 @@ def detect_scenes_with_transnetv2_without_proxy(
         threshold=float(threshold),
     )
     return scenes
+
+
+def detect_scenes_with_transnetv2_chunked(
+    model: Any,
+    input_video: Path,
+    ffmpeg_executable: str,
+    *,
+    total_duration_seconds: float,
+    frames_per_second: int = DEFAULT_SCENE_DETECTION_FRAMES_PER_SECOND,
+    threshold: float = DEFAULT_SCENE_DETECTION_THRESHOLD,
+    chunk_seconds: float = SCENE_DETECTION_CHUNK_SECONDS,
+    overlap_seconds: float = SCENE_DETECTION_CHUNK_OVERLAP_SECONDS,
+) -> List[Dict[str, Any]]:
+    """
+    分块推理：按 chunk_seconds 切段（前后各留 overlap_seconds 重叠区），
+    逐块解码 + 推理，只累计每帧概率，最后对整段概率统一转场景。
+
+    内存峰值只与分块长度有关，与视频总时长无关。
+    """
+    import torch
+
+    if total_duration_seconds <= 0:
+        return []
+
+    # 短视频直接走原来的整段推理，避免无意义的分块开销
+    if total_duration_seconds <= chunk_seconds:
+        return detect_scenes_with_transnetv2_without_proxy(
+            model,
+            input_video,
+            ffmpeg_executable,
+            frames_per_second=frames_per_second,
+            threshold=threshold,
+        )
+
+    total_frames = int(math.ceil(total_duration_seconds * frames_per_second))
+    prediction_sum = np.zeros(total_frames, dtype=np.float64)
+    prediction_count = np.zeros(total_frames, dtype=np.float32)
+
+    chunk_start = 0.0
+    while chunk_start < total_duration_seconds:
+        read_start = max(0.0, chunk_start - overlap_seconds)
+        read_end = min(total_duration_seconds, chunk_start + chunk_seconds + overlap_seconds)
+        read_duration = read_end - read_start
+        if read_duration <= 0:
+            break
+
+        frames_numpy = read_video_frames_as_rgb24(
+            input_video,
+            ffmpeg_executable,
+            frames_per_second=frames_per_second,
+            target_width=TRANSNETV2_INPUT_WIDTH,
+            target_height=TRANSNETV2_INPUT_HEIGHT,
+            start_seconds=read_start,
+            duration_seconds=read_duration,
+        )
+
+        if frames_numpy.size > 0 and frames_numpy.shape[0] > 0:
+            frames_tensor = torch.from_numpy(frames_numpy).unsqueeze(0).contiguous()  # [1, T, H, W, 3]
+            model_device = getattr(model, "device", None)
+            if model_device is not None:
+                frames_tensor = frames_tensor.to(model_device, non_blocking=True)
+
+            with torch.inference_mode():
+                single_prediction, _all_prediction = model.predict_raw(frames_tensor)
+
+            prediction = single_prediction.detach().cpu().numpy()
+            prediction = np.squeeze(prediction)
+            if prediction.ndim != 1:
+                prediction = prediction.reshape(-1)
+
+            offset = int(round(read_start * frames_per_second))
+            usable = min(len(prediction), total_frames - offset)
+            if usable > 0:
+                # 重叠区取多块平均值，减小分块边界带来的预测抖动
+                prediction_sum[offset:offset + usable] += prediction[:usable]
+                prediction_count[offset:offset + usable] += 1.0
+
+            # 及时释放本块张量，防止峰值跨块累积
+            del frames_tensor
+            del single_prediction
+
+        chunk_start += chunk_seconds
+
+    valid = prediction_count > 0
+    if not np.any(valid):
+        return []
+
+    global_prediction = np.zeros(total_frames, dtype=np.float32)
+    global_prediction[valid] = (prediction_sum[valid] / prediction_count[valid]).astype(np.float32)
+
+    return model.predictions_to_scenes_with_data(
+        global_prediction,
+        fps=float(frames_per_second),
+        threshold=float(threshold),
+    )
 
 
 def convert_scenes_to_split_points_seconds(
@@ -521,11 +620,12 @@ class SplitShotsNode(BaseNode):
             }
             return [clip], starting_clip_index + 1
 
-        # 1) Detect scenes
-        scenes = detect_scenes_with_transnetv2_without_proxy(
+        # 1) Detect scenes（分块推理，内存峰值与视频总时长无关）
+        scenes = detect_scenes_with_transnetv2_chunked(
             self.transnetv2_model,
             input_video_path,
             self.ffmpeg_executable,
+            total_duration_seconds=duration_milliseconds / MILLISECONDS_PER_SECOND,
             frames_per_second=DEFAULT_SCENE_DETECTION_FRAMES_PER_SECOND,
             threshold=DEFAULT_SCENE_DETECTION_THRESHOLD,
         )

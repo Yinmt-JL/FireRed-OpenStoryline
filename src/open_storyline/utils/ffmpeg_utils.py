@@ -76,9 +76,14 @@ def read_video_frames_as_rgb24(
     frames_per_second: int,
     target_width: int,
     target_height: int,
+    start_seconds: Optional[float] = None,
+    duration_seconds: Optional[float] = None,
 ) -> np.ndarray:
     """
     Use ffmpeg to decode frames at fixed FPS and fixed size, output as raw RGB24 bytes.
+
+    start_seconds / duration_seconds 用于只解码视频的一段（分块推理），
+    不传时行为和原来一致（整段视频）。
     """
 
     video_filter = (
@@ -92,8 +97,19 @@ def read_video_frames_as_rgb24(
         "-loglevel",
         FFMPEG_LOGLEVEL,
         "-nostdin",
-        "-i",
-        str(input_video),
+    ]
+
+    # 输入定位参数：放在 -i 之前表示快速定位
+    if start_seconds is not None and start_seconds > 0:
+        command += ["-ss", f"{float(start_seconds):.3f}"]
+
+    command += ["-i", str(input_video)]
+
+    # 输出时长参数：放在 -i 之后
+    if duration_seconds is not None and duration_seconds > 0:
+        command += ["-t", f"{float(duration_seconds):.3f}"]
+
+    command += [
         "-an",
         "-vf",
         video_filter,
