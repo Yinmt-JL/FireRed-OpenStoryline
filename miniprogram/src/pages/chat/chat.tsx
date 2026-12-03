@@ -30,6 +30,22 @@ function safeDecode(value?: string): string {
   }
 }
 
+function extractPreviews(summary: unknown): string[] {
+  if (!summary) return []
+  let value: unknown = summary
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return []
+    }
+  }
+  const raw = (value as { preview_urls?: unknown })?.preview_urls
+  return Array.isArray(raw)
+    ? raw.filter((item): item is string => typeof item === 'string')
+    : []
+}
+
 export default function Chat() {
   const router = useRouter()
   const sessionId = (router.params?.sessionId as string) || ''
@@ -43,6 +59,7 @@ export default function Chat() {
 
   const [text, setText] = useState('')
   const [scrollTop, setScrollTop] = useState(0)
+  const [offline, setOffline] = useState(false)
 
   useEffect(() => {
     if (!sessionId) return
@@ -99,17 +116,24 @@ export default function Chat() {
       }),
       wsClient.on('tool.end', (data) => {
         const payload = data as any
+        const name = String(payload?.name || '')
+        // 只有最终渲染节点才产出成片；split_shots / search_media 等也会带
+        // preview_urls（上传或中间片段），不能显示「查看成片」
+        const isFinalRender = /render_video/i.test(name)
         store.upsertTool({
           id: payload?.tool_call_id || payload?.name || 'tool',
           name: payload?.name || 'tool',
           server: payload?.server,
           status: payload?.is_error ? 'error' : 'done',
-          output: payload?.summary
+          output: payload?.summary,
+          previews: isFinalRender ? extractPreviews(payload?.summary) : []
         })
       }),
       wsClient.on('error', (data) => {
         const payload = data as { message?: string; partial_text?: string } | undefined
-        store.handleError(payload?.message || '服务端返回错误', payload?.partial_text)
+        const message = payload?.message || '服务端返回错误'
+        store.handleError(message, payload?.partial_text)
+        Taro.showToast({ title: message.slice(0, 18), icon: 'none' })
       }),
       wsClient.on('chat.cleared', () => {
         store.clearMessages()
@@ -133,6 +157,32 @@ export default function Chat() {
   useUnload(() => {
     wsClient.close()
   })
+
+  useEffect(() => {
+    let disposed = false
+
+    Taro.getNetworkType({
+      success: (res) => {
+        if (!disposed) setOffline(res.networkType === 'none')
+      }
+    })
+
+    const handler = (res: { isConnected: boolean }) => {
+      setOffline(!res.isConnected)
+      if (res.isConnected) {
+        Taro.showToast({ title: '网络已恢复', icon: 'none' })
+        if (wsClient.getStatus() !== 'connected') wsClient.reconnectNow()
+      } else {
+        Taro.showToast({ title: '网络已断开', icon: 'none' })
+      }
+    }
+
+    Taro.onNetworkStatusChange(handler)
+    return () => {
+      disposed = true
+      Taro.offNetworkStatusChange(handler)
+    }
+  }, [])
 
   const lastMessage = messages[messages.length - 1]
   const lastContentLength = lastMessage
@@ -229,7 +279,9 @@ export default function Chat() {
         </View>
       </View>
 
-      {status !== 'connected' ? (
+      {offline ? (
+        <View className='conn-banner conn-banner-offline'>网络已断开，请检查网络设置</View>
+      ) : status !== 'connected' ? (
         <View className='conn-banner'>
           {status === 'reconnecting'
             ? '连接中断，正在自动重连…'
@@ -254,7 +306,11 @@ export default function Chat() {
             </View>
           ) : (
             messages.map((message) => (
-              <MessageBubble key={message.id} message={message} />
+              <MessageBubble
+                key={message.id}
+                message={message}
+                sessionId={sessionId}
+              />
             ))
           )}
         </View>

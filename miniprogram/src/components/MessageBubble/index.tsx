@@ -6,9 +6,10 @@ import './index.scss'
 
 interface Props {
   message: ChatMessage
+  sessionId?: string
 }
 
-export default function MessageBubble({ message }: Props) {
+export default function MessageBubble({ message, sessionId }: Props) {
   const tools = message.tools || []
 
   if (message.role === 'system') return null
@@ -48,7 +49,7 @@ export default function MessageBubble({ message }: Props) {
         {tools.length > 0 ? (
           <View className='tool-list'>
             {tools.map((tool) => (
-              <ToolCallCard key={tool.id || tool.name} tool={tool} />
+              <ToolCallCard key={tool.id || tool.name} tool={tool} sessionId={sessionId} />
             ))}
           </View>
         ) : null}

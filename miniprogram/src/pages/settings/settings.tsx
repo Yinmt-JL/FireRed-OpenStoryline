@@ -14,11 +14,34 @@ import './settings.scss'
 export default function Settings() {
   const [apiBaseUrl, setApiBaseUrlState] = useState(getApiBaseUrl())
   const [token, setTokenState] = useState(getAccessToken())
+  const [testing, setTesting] = useState(false)
 
   const handleSave = () => {
     setApiBaseUrl(apiBaseUrl)
     setAccessToken(token)
     Taro.showToast({ title: '已保存', icon: 'success' })
+  }
+
+  const handleTest = async () => {
+    const base = (apiBaseUrl || '').trim().replace(/\/+$/, '')
+    if (!base) {
+      Taro.showToast({ title: '请先填写接口地址', icon: 'none' })
+      return
+    }
+    setTesting(true)
+    try {
+      const res = await Taro.request({
+        url: `${base}/api/sessions/__ping__`,
+        method: 'GET',
+        header: { 'X-App-Token': token },
+        timeout: 8000
+      })
+      Taro.showToast({ title: `连接正常 (HTTP ${res.statusCode})`, icon: 'none' })
+    } catch {
+      Taro.showToast({ title: '连接失败，请检查地址与网络', icon: 'none' })
+    } finally {
+      setTesting(false)
+    }
   }
 
   const handleClear = () => {
@@ -75,6 +98,9 @@ export default function Settings() {
         <Button className='btn-primary' onClick={handleSave}>
           保存设置
         </Button>
+        <Button className='btn-ghost' loading={testing} onClick={handleTest}>
+          {testing ? '测试中…' : '测试连接'}
+        </Button>
         <Button className='btn-ghost danger' onClick={handleClear}>
           清除本地缓存
         </Button>
@@ -84,7 +110,7 @@ export default function Settings() {
       <View className='card about-card'>
         <View className='row-between about-row'>
           <Text className='muted'>OpenStoryline 小程序</Text>
-          <Text className='tiny'>v0.1.0 · P1</Text>
+          <Text className='tiny'>v0.1.0 · P4</Text>
         </View>
         <View className='row-between about-row'>
           <Text className='muted'>运行模式</Text>

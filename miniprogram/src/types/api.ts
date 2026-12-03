@@ -9,6 +9,7 @@ export interface ToolCall {
   output?: unknown
   detail?: string
   progress?: number
+  previews?: string[]
 }
 
 export interface VideoResult {

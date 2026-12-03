@@ -1,11 +1,15 @@
 import { View, Text } from '@tarojs/components'
+import Taro from '@tarojs/taro'
 import { useState } from 'react'
 import type { ToolCall } from '../../types/api'
 import './index.scss'
 
 interface Props {
   tool: ToolCall
+  sessionId?: string
 }
+
+const VIDEO_PATTERN = /\.(mp4|mov|m4v|webm)(\?.*)?$/i
 
 function stringify(value: unknown): string {
   if (value === undefined || value === null || value === '') return ''
@@ -23,7 +27,7 @@ const STATUS_TEXT: Record<ToolCall['status'], string> = {
   error: '失败'
 }
 
-export default function ToolCallCard({ tool }: Props) {
+export default function ToolCallCard({ tool, sessionId }: Props) {
   const [expanded, setExpanded] = useState(false)
 
   const argsText = stringify(tool.input)
@@ -33,6 +37,16 @@ export default function ToolCallCard({ tool }: Props) {
     typeof tool.progress === 'number'
       ? Math.round(tool.progress <= 1 ? tool.progress * 100 : tool.progress)
       : null
+
+  const previews = (tool.previews || []).filter((item) => Boolean(item))
+  const videoPreview = previews.find((item) => VIDEO_PATTERN.test(item))
+
+  const openPreview = () => {
+    if (!sessionId || !videoPreview) return
+    Taro.navigateTo({
+      url: `/pages/preview/preview?sessionId=${sessionId}&path=${encodeURIComponent(videoPreview)}`
+    })
+  }
 
   return (
     <View className={`tool-card tool-${tool.status}`}>
@@ -52,6 +66,16 @@ export default function ToolCallCard({ tool }: Props) {
           <Text className={`tool-chevron ${expanded ? 'is-open' : ''}`}>›</Text>
         ) : null}
       </View>
+
+      {videoPreview ? (
+        <View className='tool-preview' onClick={openPreview}>
+          <Text className='tool-preview-label'>查看成片</Text>
+          <Text className='tool-preview-name'>
+            {videoPreview.split(/[\\/]/).pop() || videoPreview}
+          </Text>
+          <Text className='tool-chevron is-open'>›</Text>
+        </View>
+      ) : null}
 
       {tool.status === 'running' && percent !== null ? (
         <View className='tool-progress'>

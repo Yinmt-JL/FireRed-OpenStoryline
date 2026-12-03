@@ -18,6 +18,7 @@ export default function Preview() {
     const base = getApiBaseUrl()
     if (mediaId) return `${base}/api/sessions/${sessionId}/media/${mediaId}/file`
     if (path) {
+      if (/^https?:\/\//i.test(path)) return path
       return `${base}/api/sessions/${sessionId}/preview?path=${encodeURIComponent(path)}`
     }
     return ''
@@ -43,11 +44,13 @@ export default function Preview() {
     }
   }
 
+  const isFinal = Boolean(path) && !mediaId
+
   return (
     <View className='page preview-page'>
       <View className='page-header'>
         <View>
-          <View className='page-title'>成片预览</View>
+          <View className='page-title'>{isFinal ? '成片预览' : '素材预览'}</View>
           <View className='page-sub'>
             {sessionId ? `会话 ${shortId(sessionId)}` : '未指定会话'}
           </View>

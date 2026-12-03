@@ -25,6 +25,7 @@ class WsClient {
   private listeners = new Map<string, Set<MessageListener>>()
   private statusListeners = new Set<StatusListener>()
   private status: WsStatus = 'disconnected'
+  private generation = 0
 
   getStatus(): WsStatus {
     return this.status
@@ -57,6 +58,7 @@ class WsClient {
   }
 
   private async open(): Promise<void> {
+    const generation = ++this.generation
     this.setStatus(this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting')
     const url = `${getWsBaseUrl()}/ws/sessions/${this.sessionId}/chat?token=${encodeURIComponent(
       getAccessToken()
@@ -73,12 +75,14 @@ class WsClient {
     this.task = task
 
     task.onOpen(() => {
+      if (generation !== this.generation) return
       this.reconnectAttempt = 0
       this.setStatus('connected')
       this.startHeartbeat()
     })
 
     task.onMessage((res: { data: unknown }) => {
+      if (generation !== this.generation) return
       const raw = typeof res.data === 'string' ? res.data : ''
       if (!raw) return
       let event: WsServerEvent
@@ -92,11 +96,13 @@ class WsClient {
     })
 
     task.onError(() => {
+      if (generation !== this.generation) return
       this.cleanupTimers()
       if (!this.manualClosed) this.scheduleReconnect()
     })
 
     task.onClose(() => {
+      if (generation !== this.generation) return
       this.cleanupTimers()
       if (this.manualClosed) {
         this.setStatus('disconnected')
@@ -154,8 +160,28 @@ class WsClient {
     return this.send({ type: 'chat.clear' })
   }
 
+  /** 网络恢复后立即重连，跳过退避等待 */
+  reconnectNow(): void {
+    if (!this.sessionId) return
+    this.manualClosed = true
+    this.cleanupTimers()
+    this.generation += 1
+    if (this.task) {
+      try {
+        this.task.close({})
+      } catch {
+        // ignore
+      }
+      this.task = null
+    }
+    this.manualClosed = false
+    this.reconnectAttempt = 0
+    this.open()
+  }
+
   close(): void {
     this.manualClosed = true
+    this.generation += 1
     this.cleanupTimers()
     if (this.task) {
       try {

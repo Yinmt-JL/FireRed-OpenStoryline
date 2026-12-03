@@ -160,6 +160,38 @@
   word-break: break-all;
 }
 
+.tool-preview {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 14rpx;
+  padding: 14rpx 18rpx;
+  border-radius: 14rpx;
+  background: rgba(236, 72, 153, 0.1);
+  border: 1rpx solid rgba(236, 72, 153, 0.28);
+}
+
+.tool-preview:active {
+  background: rgba(236, 72, 153, 0.18);
+}
+
+.tool-preview-label {
+  flex: none;
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #f9a8d4;
+}
+
+.tool-preview-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 21rpx;
+  color: var(--color-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @keyframes tool-pulse {
   0%,
   100% {
