@@ -29,8 +29,8 @@ export default function Settings() {
         if (!res.confirm) return
         resetConfig()
         saveSessionIndex([])
-        setApiBaseUrlState('')
-        setTokenState('')
+        setApiBaseUrlState(getApiBaseUrl())
+        setTokenState(getAccessToken())
         Taro.showToast({ title: '已清除', icon: 'none' })
       }
     })

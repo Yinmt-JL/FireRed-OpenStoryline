@@ -5,3 +5,4 @@ lib/
 *.log
 .swc/
 project.private.config.json
+src/config/local.ts
