@@ -1,6 +1,6 @@
 import Taro from '@tarojs/taro'
 import { getAccessToken, getApiBaseUrl } from '../utils/config'
-import type { MediaCompleteResult, MediaInitResult } from '../types/api'
+import type { MediaCompleteResult, MediaInitResult, MediaItem } from '../types/api'
 import { ApiError, request } from './request'
 
 export interface UploadProgress {
@@ -15,18 +15,44 @@ export interface UploadOptions {
   onProgress?: (progress: UploadProgress) => void
 }
 
-const DEFAULT_CHUNK_SIZE = 1024 * 1024
+const DEFAULT_CHUNK_SIZE = 2 * 1024 * 1024
+const MAX_RETRY = 3
 
 function getFs() {
   return Taro.getFileSystemManager()
 }
 
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** 按 position/length 读取，避免把整个视频读进内存 */
+function readChunk(filePath: string, position: number, length: number): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    getFs().readFile({
+      filePath,
+      position,
+      length,
+      success: (res) => resolve(res.data as ArrayBuffer),
+      fail: (err) => reject(new ApiError(err.errMsg || '读取文件失败'))
+    } as any)
+  })
+}
+
+/** 兜底：基础库不支持 position/length 时整文件读取 */
+function readWholeFile(filePath: string): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    getFs().readFile({
+      filePath,
+      success: (res) => resolve(res.data as ArrayBuffer),
+      fail: (err) => reject(new ApiError(err.errMsg || '读取文件失败'))
+    } as any)
+  })
+}
+
 /**
- * 分片上传：
- * init → 逐片 uploadFile → complete
- *
- * 说明：P1 先按「读取整文件 → 内存切片 → 写临时文件 → 上传」实现，
- * P3 再根据后端 offset 语义与性能要求做流式优化。
+ * 分片上传（对齐后端协议）：
+ * init → 逐片 POST chunk(index + chunk 文件) → complete
  */
 export async function uploadResumable(
   sessionId: string,
@@ -34,7 +60,7 @@ export async function uploadResumable(
   filename: string,
   size: number,
   options: UploadOptions = {}
-): Promise<MediaCompleteResult> {
+): Promise<MediaItem> {
   const init = await request<MediaInitResult>(`/api/sessions/${sessionId}/media/init`, {
     method: 'POST',
     data: { filename, size }
@@ -42,20 +68,32 @@ export async function uploadResumable(
 
   const uploadId = init.upload_id
   const chunkSize = options.chunkSize || init.chunk_size || DEFAULT_CHUNK_SIZE
+  const totalChunks = init.total_chunks || Math.max(1, Math.ceil(size / chunkSize))
   const fs = getFs()
-  const raw = fs.readFileSync(filePath) as ArrayBuffer
-  const totalBytes = raw.byteLength
-  const totalChunks = Math.max(1, Math.ceil(totalBytes / chunkSize))
+
+  let uploaded = 0
+  let fallbackBuffer: ArrayBuffer | null = null
+
+  const readSlice = async (position: number, length: number): Promise<ArrayBuffer> => {
+    try {
+      return await readChunk(filePath, position, length)
+    } catch {
+      if (!fallbackBuffer) fallbackBuffer = await readWholeFile(filePath)
+      return fallbackBuffer.slice(position, Math.min(position + length, fallbackBuffer.byteLength))
+    }
+  }
 
   for (let index = 0; index < totalChunks; index += 1) {
-    const start = index * chunkSize
-    const end = Math.min(start + chunkSize, totalBytes)
-    const chunk = raw.slice(start, end)
-    const tempPath = `${Taro.env.USER_DATA_PATH}/upload_${uploadId}_${index}.part`
+    const position = index * chunkSize
+    const length = Math.min(chunkSize, Math.max(0, size - position))
+    if (length <= 0) break
 
-    fs.writeFileSync(tempPath, chunk)
+    const buffer = await readSlice(position, length)
+    const tempPath = `${Taro.env.USER_DATA_PATH}/upload_${uploadId}_${index}.part`
+    fs.writeFileSync(tempPath, buffer)
+
     try {
-      await uploadChunk(sessionId, uploadId, tempPath, index, totalChunks)
+      await uploadChunkWithRetry(sessionId, uploadId, tempPath, index)
     } finally {
       try {
         fs.unlinkSync(tempPath)
@@ -64,34 +102,54 @@ export async function uploadResumable(
       }
     }
 
+    uploaded += length
     options.onProgress?.({
-      uploaded: end,
-      total: totalBytes,
-      percent: Math.round((end / totalBytes) * 100)
+      uploaded,
+      total: size,
+      percent: Math.min(100, Math.round((uploaded / size) * 100))
     })
   }
 
-  return request<MediaCompleteResult>(
+  const result = await request<MediaCompleteResult>(
     `/api/sessions/${sessionId}/media/${uploadId}/complete`,
     { method: 'POST' }
   )
+
+  return { ...result.media, uploadedAt: Date.now() }
+}
+
+async function uploadChunkWithRetry(
+  sessionId: string,
+  uploadId: string,
+  filePath: string,
+  index: number
+): Promise<void> {
+  let lastError: Error | null = null
+  for (let attempt = 1; attempt <= MAX_RETRY; attempt += 1) {
+    try {
+      await uploadChunk(sessionId, uploadId, filePath, index)
+      return
+    } catch (err) {
+      lastError = err as Error
+      if (attempt < MAX_RETRY) await sleep(300 * attempt)
+    }
+  }
+  throw lastError || new ApiError('分片上传失败')
 }
 
 function uploadChunk(
   sessionId: string,
   uploadId: string,
   filePath: string,
-  index: number,
-  totalChunks: number
+  index: number
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     Taro.uploadFile({
       url: `${getApiBaseUrl()}/api/sessions/${sessionId}/media/${uploadId}/chunk`,
       filePath,
-      name: 'file',
+      name: 'chunk',
       formData: {
-        offset: String(index),
-        total: String(totalChunks)
+        index: String(index)
       },
       header: {
         'X-App-Token': getAccessToken()

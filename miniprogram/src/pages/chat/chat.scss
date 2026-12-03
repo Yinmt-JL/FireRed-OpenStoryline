@@ -106,6 +106,59 @@
   border-top: 1rpx solid var(--color-border);
 }
 
+.media-strip {
+  flex: none;
+  white-space: nowrap;
+  padding: 12rpx 24rpx 0;
+}
+
+.media-chip {
+  position: relative;
+  display: inline-block;
+  width: 132rpx;
+  height: 132rpx;
+  margin-right: 14rpx;
+  border-radius: 18rpx;
+  overflow: hidden;
+  background: var(--color-card);
+  border: 1rpx solid var(--color-border);
+}
+
+.media-chip-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.media-chip-kind {
+  position: absolute;
+  left: 8rpx;
+  bottom: 8rpx;
+  padding: 2rpx 8rpx;
+  border-radius: 8rpx;
+  font-size: 18rpx;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.add-btn {
+  width: 84rpx;
+  height: 84rpx;
+  flex: none;
+  border-radius: 26rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36rpx;
+  color: var(--color-text-2);
+  background: var(--color-card);
+  border: 1rpx solid var(--color-border-strong);
+}
+
+.add-btn:active {
+  background: var(--color-card-2);
+}
+
 .composer-input {
   flex: 1;
   height: 84rpx;

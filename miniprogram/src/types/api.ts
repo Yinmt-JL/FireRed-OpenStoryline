@@ -29,14 +29,20 @@ export interface ChatMessage {
   error?: boolean
 }
 
-export interface MediaItem {
+export interface MediaMeta {
   id: string
   name: string
-  size: number
-  path?: string
-  thumbUrl?: string
-  kind: 'image' | 'video' | 'audio' | 'other'
+  kind: string
+  thumb_url?: string
+  file_url?: string
+}
+
+export interface MediaItem extends MediaMeta {
   uploadedAt: number
+}
+
+export interface PendingMediaResult {
+  pending_media: MediaMeta[]
 }
 
 export interface SessionSnapshot {
@@ -56,15 +62,14 @@ export interface CreateSessionResult {
 export interface MediaInitResult {
   upload_id: string
   chunk_size?: number
+  total_chunks?: number
+  filename?: string
   [key: string]: unknown
 }
 
 export interface MediaCompleteResult {
-  media_id: string
-  path?: string
-  name?: string
-  size?: number
-  [key: string]: unknown
+  media: MediaMeta
+  pending_media: MediaMeta[]
 }
 
 export interface WsServerEvent<T = unknown> {

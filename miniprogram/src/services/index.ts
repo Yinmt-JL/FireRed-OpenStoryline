@@ -3,6 +3,8 @@ import type {
   CreateSessionResult,
   MediaCompleteResult,
   MediaInitResult,
+  MediaMeta,
+  PendingMediaResult,
   SessionSnapshot
 } from '../types/api'
 
@@ -31,5 +33,14 @@ export const sessionApi = {
     request<MediaCompleteResult>(
       `/api/sessions/${sessionId}/media/${uploadId}/complete`,
       { method: 'POST' }
+    ),
+
+  pendingMedia: (sessionId: string) =>
+    request<PendingMediaResult>(`/api/sessions/${sessionId}/media/pending`),
+
+  deletePendingMedia: (sessionId: string, mediaId: string) =>
+    request<{ ok: boolean; pending_media: MediaMeta[] }>(
+      `/api/sessions/${sessionId}/media/pending/${mediaId}`,
+      { method: 'DELETE' }
     )
 }

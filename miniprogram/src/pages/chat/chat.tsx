@@ -1,4 +1,4 @@
-import { View, Text, Input, ScrollView } from '@tarojs/components'
+import { View, Text, Input, ScrollView, Image } from '@tarojs/components'
 import Taro, { useRouter, useUnload } from '@tarojs/taro'
 import { useEffect, useState } from 'react'
 import MessageBubble from '../../components/MessageBubble'
@@ -9,7 +9,8 @@ import {
   useSessionStore
 } from '../../store/sessionStore'
 import { useWsStore } from '../../store/wsStore'
-import type { SessionSnapshot } from '../../types/api'
+import type { MediaItem, MediaMeta, SessionSnapshot } from '../../types/api'
+import { getApiBaseUrl } from '../../utils/config'
 import { shortId } from '../../utils/format'
 import './chat.scss'
 
@@ -37,6 +38,7 @@ export default function Chat() {
 
   const messages = useSessionStore((state) => state.messages)
   const isStreaming = useSessionStore((state) => state.isStreaming)
+  const mediaItems = useSessionStore((state) => state.mediaItems)
   const status = useWsStore((state) => state.status)
 
   const [text, setText] = useState('')
@@ -51,7 +53,13 @@ export default function Chat() {
 
     const offs = [
       wsClient.on('session.snapshot', (data) => {
-        store.applySnapshot(data as SessionSnapshot)
+        const snapshot = data as SessionSnapshot & { pending_media?: MediaMeta[] }
+        store.applySnapshot(snapshot)
+        if (Array.isArray(snapshot.pending_media)) {
+          store.setMediaItems(
+            snapshot.pending_media.map((item) => ({ ...item, uploadedAt: Date.now() }))
+          )
+        }
       }),
       wsClient.on('assistant.start', () => {
         store.startAssistant()
@@ -185,6 +193,25 @@ export default function Chat() {
     })
   }
 
+  const goMedia = () => {
+    if (!sessionId) return
+    Taro.navigateTo({
+      url: `/pages/media/media?sessionId=${sessionId}&title=${encodeURIComponent(title)}`
+    })
+  }
+
+  const openMedia = (item: MediaItem) => {
+    if (!sessionId) return
+    if (item.kind === 'video') {
+      Taro.navigateTo({
+        url: `/pages/preview/preview?sessionId=${sessionId}&mediaId=${item.id}`
+      })
+      return
+    }
+    const url = `${getApiBaseUrl()}${item.file_url || ''}`
+    Taro.previewImage({ urls: [url], current: url })
+  }
+
   return (
     <View className='chat-page'>
       <View className='chat-header'>
@@ -233,7 +260,27 @@ export default function Chat() {
         </View>
       </ScrollView>
 
+      {mediaItems.length > 0 ? (
+        <ScrollView className='media-strip' scrollX>
+          {mediaItems.map((item) => (
+            <View key={item.id} className='media-chip' onClick={() => openMedia(item)}>
+              <Image
+                className='media-chip-img'
+                src={`${getApiBaseUrl()}${item.thumb_url || ''}`}
+                mode='aspectFill'
+              />
+              <Text className='media-chip-kind'>
+                {item.kind === 'video' ? '视频' : '图片'}
+              </Text>
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+
       <View className='composer'>
+        <View className='add-btn' onClick={goMedia}>
+          ＋
+        </View>
         <Input
           className='composer-input'
           value={text}
