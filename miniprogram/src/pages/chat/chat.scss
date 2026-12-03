@@ -1,0 +1,142 @@
+.chat-page {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+}
+
+.chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 20rpx 32rpx 16rpx;
+}
+
+.chat-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-title {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-sub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: var(--color-text-3);
+}
+
+.chat-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.conn-pill {
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  color: var(--color-text-2);
+  background: var(--color-card);
+  border: 1rpx solid var(--color-border-strong);
+}
+
+.conn-connected {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.conn-connecting,
+.conn-reconnecting {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.clear-btn {
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  color: var(--color-text-2);
+  border: 1rpx solid var(--color-border);
+}
+
+.clear-btn:active {
+  background: var(--color-card-2);
+}
+
+.conn-banner {
+  padding: 10rpx 32rpx;
+  font-size: 22rpx;
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.08);
+  border-top: 1rpx solid rgba(245, 158, 11, 0.16);
+  border-bottom: 1rpx solid rgba(245, 158, 11, 0.16);
+}
+
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+.chat-list {
+  padding: 16rpx 32rpx 40rpx;
+}
+
+.chat-empty {
+  padding-top: 120rpx;
+}
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: rgba(15, 23, 42, 0.96);
+  border-top: 1rpx solid var(--color-border);
+}
+
+.composer-input {
+  flex: 1;
+  height: 84rpx;
+  padding: 0 24rpx;
+  border-radius: 26rpx;
+  font-size: 27rpx;
+  color: var(--color-text);
+  background: var(--color-card);
+  border: 1rpx solid var(--color-border);
+}
+
+.send-btn {
+  width: 84rpx;
+  height: 84rpx;
+  flex: none;
+  border-radius: 26rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-pressed));
+  box-shadow: 0 10rpx 24rpx rgba(236, 72, 153, 0.3);
+}
+
+.send-btn.is-disabled {
+  opacity: 0.35;
+  box-shadow: none;
+}
+
+.send-arrow {
+  color: #ffffff;
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 1;
+}

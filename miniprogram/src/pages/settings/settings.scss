@@ -1,0 +1,60 @@
+.settings-card {
+  overflow: hidden;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  padding: 28rpx;
+  border-bottom: 1rpx solid var(--color-border);
+}
+
+.field:last-child {
+  border-bottom: none;
+}
+
+.field-label {
+  font-size: 24rpx;
+  color: var(--color-text-2);
+}
+
+.field-input {
+  height: 72rpx;
+  padding: 0 20rpx;
+  font-size: 27rpx;
+  color: var(--color-text);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1rpx solid var(--color-border);
+  border-radius: 18rpx;
+}
+
+.note {
+  margin: 16rpx 8rpx 0;
+  font-size: 22rpx;
+  color: var(--color-text-3);
+}
+
+.actions {
+  margin-top: 32rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.danger {
+  color: #fca5a5;
+}
+
+.about-card {
+  padding: 8rpx 28rpx;
+}
+
+.about-row {
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid var(--color-border);
+}
+
+.about-row:last-child {
+  border-bottom: none;
+}

@@ -1,0 +1,84 @@
+.brand-badge {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(140deg, #ec4899, #7c3aed);
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+  box-shadow: 0 12rpx 28rpx rgba(236, 72, 153, 0.35);
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.session-card {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 28rpx;
+  background: var(--color-card);
+  border: 1rpx solid var(--color-border);
+  border-radius: 28rpx;
+}
+
+.session-card:active {
+  background: var(--color-card-2);
+}
+
+.session-thumb {
+  width: 92rpx;
+  height: 92rpx;
+  border-radius: 24rpx;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(140deg, #ec4899, #7c3aed);
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.session-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-title {
+  font-size: 29rpx;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-preview {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: var(--color-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-meta {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10rpx;
+}
+
+.chevron {
+  font-size: 34rpx;
+  line-height: 1;
+  color: var(--color-text-3);
+}

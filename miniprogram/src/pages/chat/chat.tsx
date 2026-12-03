@@ -1,0 +1,254 @@
+import { View, Text, Input, ScrollView } from '@tarojs/components'
+import Taro, { useRouter, useUnload } from '@tarojs/taro'
+import { useEffect, useState } from 'react'
+import MessageBubble from '../../components/MessageBubble'
+import { wsClient } from '../../services'
+import {
+  loadSessionIndex,
+  upsertSessionIndex,
+  useSessionStore
+} from '../../store/sessionStore'
+import { useWsStore } from '../../store/wsStore'
+import type { SessionSnapshot } from '../../types/api'
+import { shortId } from '../../utils/format'
+import './chat.scss'
+
+const STATUS_TEXT: Record<string, string> = {
+  connected: '在线',
+  connecting: '连接中',
+  reconnecting: '重连中',
+  disconnected: '离线'
+}
+
+function safeDecode(value?: string): string {
+  if (!value) return ''
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+export default function Chat() {
+  const router = useRouter()
+  const sessionId = (router.params?.sessionId as string) || ''
+  const title =
+    safeDecode(router.params?.title as string) || `会话 ${shortId(sessionId)}`
+
+  const messages = useSessionStore((state) => state.messages)
+  const isStreaming = useSessionStore((state) => state.isStreaming)
+  const status = useWsStore((state) => state.status)
+
+  const [text, setText] = useState('')
+  const [scrollTop, setScrollTop] = useState(0)
+
+  useEffect(() => {
+    if (!sessionId) return
+
+    const store = useSessionStore.getState()
+    store.reset()
+    store.setSessionId(sessionId)
+
+    const offs = [
+      wsClient.on('session.snapshot', (data) => {
+        store.applySnapshot(data as SessionSnapshot)
+      }),
+      wsClient.on('assistant.start', () => {
+        store.startAssistant()
+      }),
+      wsClient.on('assistant.delta', (data) => {
+        const payload = data as { delta?: string } | undefined
+        if (payload?.delta) store.appendAssistantDelta(payload.delta)
+      }),
+      wsClient.on('assistant.flush', () => {
+        store.flushAssistant()
+      }),
+      wsClient.on('assistant.end', (data) => {
+        const payload = data as { text?: string } | undefined
+        store.finishAssistant(payload?.text || '')
+        if (payload?.text) syncIndex(payload.text)
+      }),
+      wsClient.on('tool.start', (data) => {
+        const payload = data as any
+        store.upsertTool({
+          id: payload?.tool_call_id || payload?.name || 'tool',
+          name: payload?.name || 'tool',
+          server: payload?.server,
+          status: 'running',
+          input: payload?.args
+        })
+      }),
+      wsClient.on('tool.progress', (data) => {
+        const payload = data as any
+        store.upsertTool({
+          id: payload?.tool_call_id || payload?.name || 'tool',
+          name: payload?.name || 'tool',
+          server: payload?.server,
+          status: 'running',
+          progress: typeof payload?.progress === 'number' ? payload.progress : undefined,
+          detail: payload?.message
+        })
+      }),
+      wsClient.on('tool.end', (data) => {
+        const payload = data as any
+        store.upsertTool({
+          id: payload?.tool_call_id || payload?.name || 'tool',
+          name: payload?.name || 'tool',
+          server: payload?.server,
+          status: payload?.is_error ? 'error' : 'done',
+          output: payload?.summary
+        })
+      }),
+      wsClient.on('error', (data) => {
+        const payload = data as { message?: string; partial_text?: string } | undefined
+        store.handleError(payload?.message || '服务端返回错误', payload?.partial_text)
+      }),
+      wsClient.on('chat.cleared', () => {
+        store.clearMessages()
+      })
+    ]
+
+    const offStatus = wsClient.onStatus((next) => {
+      useWsStore.getState().setStatus(next)
+    })
+
+    wsClient.connect(sessionId)
+
+    return () => {
+      offs.forEach((off) => off())
+      offStatus()
+      wsClient.close()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId])
+
+  useUnload(() => {
+    wsClient.close()
+  })
+
+  const lastMessage = messages[messages.length - 1]
+  const lastContentLength = lastMessage
+    ? lastMessage.content.length + (lastMessage.tools?.length || 0)
+    : 0
+
+  useEffect(() => {
+    setScrollTop((value) => value + 100000)
+  }, [messages.length, lastContentLength])
+
+  const syncIndex = (content: string) => {
+    if (!sessionId) return
+    const existing = loadSessionIndex().find((item) => item.sessionId === sessionId)
+    upsertSessionIndex({
+      sessionId,
+      title: existing?.title || title,
+      lastMessage: content,
+      createdAt: existing?.createdAt || Date.now(),
+      updatedAt: Date.now()
+    })
+  }
+
+  const canSend = Boolean(text.trim()) && !isStreaming && status === 'connected'
+
+  const handleSend = () => {
+    const content = text.trim()
+    if (!content) return
+    if (isStreaming) {
+      Taro.showToast({ title: '上一条还在生成中', icon: 'none' })
+      return
+    }
+    if (status !== 'connected') {
+      Taro.showToast({ title: '连接尚未建立', icon: 'none' })
+      return
+    }
+
+    useSessionStore.getState().appendUserMessage(content)
+    setText('')
+    syncIndex(content)
+
+    const ok = wsClient.sendChat(content)
+    if (!ok) {
+      useSessionStore.getState().handleError('消息发送失败，请稍后重试')
+    }
+  }
+
+  const handleClear = () => {
+    if (status !== 'connected') {
+      Taro.showToast({ title: '连接尚未建立', icon: 'none' })
+      return
+    }
+    Taro.showModal({
+      title: '清空对话',
+      content: '将清空当前会话历史，确定继续？',
+      success: (res) => {
+        if (res.confirm) wsClient.clearChat()
+      }
+    })
+  }
+
+  return (
+    <View className='chat-page'>
+      <View className='chat-header'>
+        <View className='chat-heading'>
+          <Text className='chat-title'>{title}</Text>
+          <Text className='chat-sub'>
+            {sessionId ? `会话 ${shortId(sessionId)}` : '未指定会话'}
+          </Text>
+        </View>
+        <View className='chat-head-actions'>
+          <View className={`conn-pill conn-${status}`}>{STATUS_TEXT[status] || '离线'}</View>
+          <View className='clear-btn' onClick={handleClear}>
+            清空
+          </View>
+        </View>
+      </View>
+
+      {status !== 'connected' ? (
+        <View className='conn-banner'>
+          {status === 'reconnecting'
+            ? '连接中断，正在自动重连…'
+            : status === 'connecting'
+              ? '正在连接服务器…'
+              : '未连接服务器，请检查「我的」中的地址与 Token'}
+        </View>
+      ) : null}
+
+      <ScrollView
+        className='chat-scroll'
+        scrollY
+        scrollTop={scrollTop}
+        scrollWithAnimation
+      >
+        <View className='chat-list'>
+          {messages.length === 0 ? (
+            <View className='empty chat-empty'>
+              <View className='empty-icon'>+</View>
+              <View className='empty-title'>开始创作</View>
+              <View className='empty-desc'>描述你想要的剪辑效果，AI 会调用工具完成</View>
+            </View>
+          ) : (
+            messages.map((message) => (
+              <MessageBubble key={message.id} message={message} />
+            ))
+          )}
+        </View>
+      </ScrollView>
+
+      <View className='composer'>
+        <Input
+          className='composer-input'
+          value={text}
+          placeholder='描述你想要的剪辑效果…'
+          placeholderStyle='color:#64748B'
+          confirmType='send'
+          cursorSpacing={24}
+          adjustPosition
+          onInput={(event) => setText(event.detail.value)}
+          onConfirm={handleSend}
+        />
+        <View className={`send-btn ${canSend ? '' : 'is-disabled'}`} onClick={handleSend}>
+          <Text className='send-arrow'>↑</Text>
+        </View>
+      </View>
+    </View>
+  )
+}
