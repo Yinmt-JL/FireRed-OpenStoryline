@@ -2298,6 +2298,11 @@ if os.path.isdir(STATIC_DIR):
 if os.path.isdir(NODE_MAP_DIR):
     app.mount("/node_map", StaticFiles(directory=NODE_MAP_DIR), name="node_map")
 
+# H5 端（Taro build:h5 产物），与 /api、/ws 同源部署，无需 CORS
+H5_DIR = os.path.join(ROOT_DIR, "h5")
+if os.path.isdir(H5_DIR):
+    app.mount("/m", StaticFiles(directory=H5_DIR, html=True), name="h5")
+
 api = APIRouter(prefix="/api")
 
 def _rate_limit_reject_json(retry_after: float) -> JSONResponse:

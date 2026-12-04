@@ -1,6 +1,11 @@
 import Taro from '@tarojs/taro'
 import { getAccessToken, getApiBaseUrl } from '../utils/config'
-import type { MediaCompleteResult, MediaInitResult, MediaItem } from '../types/api'
+import type {
+  MediaCompleteResult,
+  MediaInitResult,
+  MediaItem,
+  PickedFile
+} from '../types/api'
 import { ApiError, request } from './request'
 
 export interface UploadProgress {
@@ -51,16 +56,20 @@ function readWholeFile(filePath: string): Promise<ArrayBuffer> {
 }
 
 /**
- * 分片上传（对齐后端协议）：
+ * 分片上传（小程序实现，对齐后端协议）：
  * init → 逐片 POST chunk(index + chunk 文件) → complete
  */
 export async function uploadResumable(
   sessionId: string,
-  filePath: string,
-  filename: string,
-  size: number,
+  file: PickedFile,
   options: UploadOptions = {}
 ): Promise<MediaItem> {
+  if (typeof file.source !== 'string') {
+    throw new ApiError('当前平台不支持该文件来源')
+  }
+  const filePath = file.source
+  const { name: filename, size } = file
+
   const init = await request<MediaInitResult>(`/api/sessions/${sessionId}/media/init`, {
     method: 'POST',
     data: { filename, size }

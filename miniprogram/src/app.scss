@@ -1,4 +1,6 @@
-page {
+/* page 作用于小程序，body 作用于 H5（Taro H5 无 page 节点） */
+page,
+body {
   /* ===== OpenStoryline Design Tokens（对齐设计文档 5.6.2） ===== */
   --color-bg: #0f172a;
   --color-card: #192134;
@@ -32,6 +34,10 @@ page {
     'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
   font-size: 28rpx;
   line-height: 1.5;
+}
+
+body {
+  margin: 0;
 }
 
 view,

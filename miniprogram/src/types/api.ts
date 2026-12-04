@@ -38,6 +38,13 @@ export interface MediaMeta {
   file_url?: string
 }
 
+/** 平台无关的文件描述：weapp 为临时路径，H5 为 File 对象 */
+export interface PickedFile {
+  name: string
+  size: number
+  source: string | File
+}
+
 export interface MediaItem extends MediaMeta {
   uploadedAt: number
 }

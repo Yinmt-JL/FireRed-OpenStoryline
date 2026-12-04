@@ -33,7 +33,8 @@ export async function request<T = unknown>(
   const { method = 'GET', data, header, timeout = 30000 } = options
 
   const baseUrl = getApiBaseUrl()
-  if (!baseUrl) {
+  // H5 同源部署时 baseUrl 为空，请求走相对路径 /api
+  if (!baseUrl && process.env.TARO_ENV !== 'h5') {
     throw new ApiError('请先在「我的」中配置接口地址')
   }
 

@@ -46,7 +46,7 @@ class WsClient {
   }
 
   connect(sessionId: string): void {
-    if (!getApiBaseUrl()) {
+    if (!getApiBaseUrl() && process.env.TARO_ENV !== 'h5') {
       this.setStatus('disconnected')
       return
     }

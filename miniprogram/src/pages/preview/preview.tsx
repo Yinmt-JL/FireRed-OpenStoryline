@@ -1,7 +1,8 @@
 import { View, Text, Button, Video } from '@tarojs/components'
 import Taro, { useRouter } from '@tarojs/taro'
 import { useMemo, useState } from 'react'
-import { getAccessToken, getApiBaseUrl } from '../../utils/config'
+import { getApiBaseUrl } from '../../utils/config'
+import { saveVideoToAlbum } from '../../utils/save-media'
 import { shortId } from '../../utils/format'
 import './preview.scss'
 
@@ -24,19 +25,21 @@ export default function Preview() {
     return ''
   }, [sessionId, mediaId, path])
 
+  const filename = useMemo(() => {
+    if (path) return path.split(/[\\/]/).pop() || 'video.mp4'
+    if (mediaId) return `media-${mediaId}.mp4`
+    return 'video.mp4'
+  }, [path, mediaId])
+
   const saveToAlbum = async () => {
     if (!url || saving) return
     setSaving(true)
     try {
-      const res = await Taro.downloadFile({
-        url,
-        header: { 'X-App-Token': getAccessToken() }
+      await saveVideoToAlbum(url, filename)
+      Taro.showToast({
+        title: process.env.TARO_ENV === 'h5' ? '已开始下载' : '已保存到相册',
+        icon: 'success'
       })
-      if (res.statusCode !== 200) {
-        throw new Error(`下载失败 (${res.statusCode})`)
-      }
-      await Taro.saveVideoToPhotosAlbum({ filePath: res.tempFilePath })
-      Taro.showToast({ title: '已保存到相册', icon: 'success' })
     } catch (err) {
       Taro.showToast({ title: (err as Error)?.message || '保存失败', icon: 'none' })
     } finally {
@@ -89,6 +92,12 @@ export default function Preview() {
           返回
         </Button>
       </View>
+
+      {url && process.env.TARO_ENV === 'h5' ? (
+        <Text className='preview-hint'>
+          iOS Safari 若未自动下载，可长按视频选择「存储到照片」
+        </Text>
+      ) : null}
 
       {url ? <Text className='preview-url'>{url}</Text> : null}
     </View>

@@ -18,6 +18,8 @@ env/
 # 构建 / 发布产物
 build/
 dist/
+dist-h5/
+h5/
 *.egg-info/
 *.egg
 pip-wheel-metadata/

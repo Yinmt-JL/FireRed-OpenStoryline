@@ -1,6 +1,7 @@
 import { View, Text, Button, Image } from '@tarojs/components'
 import Taro, { useDidShow, useRouter } from '@tarojs/taro'
 import { useState } from 'react'
+import { pickMedia } from '../../components/MediaPicker'
 import { sessionApi, uploadResumable } from '../../services'
 import { useSessionStore } from '../../store/sessionStore'
 import type { MediaMeta } from '../../types/api'
@@ -55,25 +56,13 @@ export default function Media() {
     }
     if (busy) return
 
-    let files: Array<{ tempFilePath: string; size?: number }> = []
-    try {
-      const res = await Taro.chooseMedia({
-        count: 9,
-        mediaType: ['image', 'video'],
-        sourceType: ['album', 'camera']
-      })
-      files = (res.tempFiles || []) as Array<{ tempFilePath: string; size?: number }>
-    } catch {
-      return
-    }
+    const files = await pickMedia(9)
     if (!files.length) return
 
     setBusy(true)
     for (const file of files) {
       const key = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-      const filename =
-        (file.tempFilePath || '').split(/[\\/]/).pop() || `media-${Date.now()}`
-      const size = file.size || 0
+      const { name: filename, size } = file
 
       setTasks((prev) => [
         ...prev,
@@ -90,7 +79,7 @@ export default function Media() {
       }
 
       try {
-        const media = await uploadResumable(sessionId, file.tempFilePath, filename, size, {
+        const media = await uploadResumable(sessionId, file, {
           onProgress: (progress) => {
             setTasks((prev) =>
               prev.map((task) =>

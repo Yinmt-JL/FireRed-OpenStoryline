@@ -4,12 +4,15 @@ import { useState } from 'react'
 import {
   getAccessToken,
   getApiBaseUrl,
+  getWsBaseUrl,
   resetConfig,
   setAccessToken,
   setApiBaseUrl
 } from '../../utils/config'
 import { loadSessionIndex, saveSessionIndex } from '../../store/sessionStore'
 import './settings.scss'
+
+const isH5 = process.env.TARO_ENV === 'h5'
 
 /** 用与对话一致的 WebSocket 通道做连通性测试 */
 function testWebSocket(base: string, token: string): Promise<void> {
@@ -32,9 +35,8 @@ function testWebSocket(base: string, token: string): Promise<void> {
 
     const timer = setTimeout(() => finish(new Error('连接超时')), 8000)
     const sessionId = loadSessionIndex()[0]?.sessionId || 'ping'
-    const url = `${base.replace(/^http/, 'ws')}/ws/sessions/${sessionId}/chat?token=${encodeURIComponent(
-      token
-    )}`
+    const wsBase = base ? base.replace(/^http/, 'ws') : getWsBaseUrl()
+    const url = `${wsBase}/ws/sessions/${sessionId}/chat?token=${encodeURIComponent(token)}`
 
     Taro.connectSocket({ url })
       .then((socket: any) => {
@@ -62,7 +64,7 @@ export default function Settings() {
 
   const handleTest = async () => {
     const base = (apiBaseUrl || '').trim().replace(/\/+$/, '')
-    if (!base) {
+    if (!base && !isH5) {
       Taro.showToast({ title: '请先填写接口地址', icon: 'none' })
       return
     }
@@ -118,7 +120,7 @@ export default function Settings() {
           <Input
             className='field-input'
             value={apiBaseUrl}
-            placeholder='http://127.0.0.1:7860'
+            placeholder={isH5 ? '留空使用同源 /api' : 'http://127.0.0.1:7860'}
             placeholderStyle='color:#64748B'
             onInput={(e) => setApiBaseUrlState(e.detail.value)}
           />
@@ -135,6 +137,9 @@ export default function Settings() {
           />
         </View>
       </View>
+      {isH5 ? (
+        <View className='note'>H5 同源部署时接口地址可留空，请求走当前域名下的 /api。</View>
+      ) : null}
       <View className='note'>Token 仅保存在本机缓存，不会上传到任何第三方。</View>
 
       <View className='actions'>
@@ -152,7 +157,7 @@ export default function Settings() {
       <View className='section-label'>关于</View>
       <View className='card about-card'>
         <View className='row-between about-row'>
-          <Text className='muted'>OpenStoryline 小程序</Text>
+          <Text className='muted'>{isH5 ? 'OpenStoryline H5' : 'OpenStoryline 小程序'}</Text>
           <Text className='tiny'>v0.1.0 · P4</Text>
         </View>
         <View className='row-between about-row'>

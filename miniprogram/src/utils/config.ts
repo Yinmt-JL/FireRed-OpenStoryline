@@ -25,6 +25,8 @@ function loadLocalConfig(): LocalConfig {
 
 const LOCAL = loadLocalConfig()
 
+const isH5 = process.env.TARO_ENV === 'h5'
+
 export const STORAGE_KEYS = {
   apiBaseUrl: 'os_api_base_url',
   appToken: 'os_app_token'
@@ -37,14 +39,21 @@ function normalizeBaseUrl(value: string): string {
 /**
  * 服务器地址不由代码内置，必须在「我的」页面配置后写入本地缓存。
  * 未配置时回退到本机 local.ts（若存在），否则返回空字符串。
+ * H5 同源部署时空字符串表示请求走相对路径 /api，不使用 local.ts 里的地址。
  */
 export function getApiBaseUrl(): string {
   const saved = Taro.getStorageSync(STORAGE_KEYS.apiBaseUrl)
-  return normalizeBaseUrl(saved || LOCAL.apiBaseUrl || '')
+  return normalizeBaseUrl(saved || (isH5 ? '' : LOCAL.apiBaseUrl) || '')
 }
 
 export function getWsBaseUrl(): string {
-  return getApiBaseUrl().replace(/^http/, 'ws')
+  const base = getApiBaseUrl()
+  if (isH5) {
+    if (base) return base.replace(/^http/, 'ws')
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${protocol}//${window.location.host}`
+  }
+  return base.replace(/^http/, 'ws')
 }
 
 export function getAccessToken(): string {
@@ -54,7 +63,12 @@ export function getAccessToken(): string {
 
 export function setApiBaseUrl(value: string): void {
   const normalized = value.trim().replace(/\/+$/, '')
-  if (normalized) Taro.setStorageSync(STORAGE_KEYS.apiBaseUrl, normalized)
+  if (normalized) {
+    Taro.setStorageSync(STORAGE_KEYS.apiBaseUrl, normalized)
+  } else if (isH5) {
+    // H5 下留空表示同源部署，清除已保存地址
+    Taro.removeStorageSync(STORAGE_KEYS.apiBaseUrl)
+  }
 }
 
 export function setAccessToken(value: string): void {
