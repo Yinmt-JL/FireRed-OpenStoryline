@@ -8,8 +8,46 @@ import {
   setAccessToken,
   setApiBaseUrl
 } from '../../utils/config'
-import { saveSessionIndex } from '../../store/sessionStore'
+import { loadSessionIndex, saveSessionIndex } from '../../store/sessionStore'
 import './settings.scss'
+
+/** 用与对话一致的 WebSocket 通道做连通性测试 */
+function testWebSocket(base: string, token: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let task: any = null
+    let settled = false
+
+    const finish = (err?: Error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try {
+        task?.close({})
+      } catch {
+        // ignore
+      }
+      if (err) reject(err)
+      else resolve()
+    }
+
+    const timer = setTimeout(() => finish(new Error('连接超时')), 8000)
+    const sessionId = loadSessionIndex()[0]?.sessionId || 'ping'
+    const url = `${base.replace(/^http/, 'ws')}/ws/sessions/${sessionId}/chat?token=${encodeURIComponent(
+      token
+    )}`
+
+    Taro.connectSocket({ url })
+      .then((socket: any) => {
+        task = socket
+        socket.onOpen(() => finish())
+        socket.onError(() => finish(new Error('WebSocket 连接失败')))
+        socket.onClose(() => finish(new Error('WebSocket 被关闭')))
+      })
+      .catch((err: any) =>
+        finish(err instanceof Error ? err : new Error('WebSocket 连接失败'))
+      )
+  })
+}
 
 export default function Settings() {
   const [apiBaseUrl, setApiBaseUrlState] = useState(getApiBaseUrl())
@@ -30,15 +68,20 @@ export default function Settings() {
     }
     setTesting(true)
     try {
-      const res = await Taro.request({
-        url: `${base}/api/sessions/__ping__`,
-        method: 'GET',
-        header: { 'X-App-Token': token },
-        timeout: 8000
-      })
-      Taro.showToast({ title: `连接正常 (HTTP ${res.statusCode})`, icon: 'none' })
+      await testWebSocket(base, token)
+      Taro.showToast({ title: '连接正常（WebSocket）', icon: 'none' })
     } catch {
-      Taro.showToast({ title: '连接失败，请检查地址与网络', icon: 'none' })
+      try {
+        const res = await Taro.request({
+          url: `${base}/api/sessions/__ping__`,
+          method: 'GET',
+          header: { 'X-App-Token': token },
+          timeout: 8000
+        })
+        Taro.showToast({ title: `连接正常 (HTTP ${res.statusCode})`, icon: 'none' })
+      } catch {
+        Taro.showToast({ title: '连接失败，请检查地址与网络', icon: 'none' })
+      }
     } finally {
       setTesting(false)
     }

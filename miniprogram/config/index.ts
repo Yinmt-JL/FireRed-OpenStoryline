@@ -1,4 +1,5 @@
 import { defineConfig } from '@tarojs/cli'
+import * as path from 'path'
 import devConfig from './dev'
 import prodConfig from './prod'
 
@@ -30,6 +31,11 @@ export default defineConfig(async (merge) => {
     },
     cache: { enable: false },
     mini: {
+      // marked 源码含 class fields（static xxx = ...），微信真机引擎不支持，
+      // 需让 Taro 用 babel 转译该依赖
+      compile: {
+        include: [path.resolve(__dirname, '..', 'node_modules/marked')]
+      },
       postcss: {
         pxtransform: { enable: true, config: {} },
         url: { enable: true, config: { limit: 1024 } },

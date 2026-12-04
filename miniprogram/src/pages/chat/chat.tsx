@@ -5,6 +5,7 @@ import MessageBubble from '../../components/MessageBubble'
 import { wsClient } from '../../services'
 import {
   loadSessionIndex,
+  removeSessionIndex,
   upsertSessionIndex,
   useSessionStore
 } from '../../store/sessionStore'
@@ -137,6 +138,15 @@ export default function Chat() {
       }),
       wsClient.on('chat.cleared', () => {
         store.clearMessages()
+      }),
+      wsClient.on('session.invalid', (data) => {
+        const payload = data as { code?: number; reason?: string } | undefined
+        console.warn('[chat] session invalid', payload)
+        Taro.showToast({ title: '会话不存在或已过期', icon: 'none' })
+        if (sessionId) removeSessionIndex(sessionId)
+        setTimeout(() => {
+          Taro.reLaunch({ url: '/pages/index/index' })
+        }, 1200)
       })
     ]
 

@@ -101,11 +101,24 @@ class WsClient {
       if (!this.manualClosed) this.scheduleReconnect()
     })
 
-    task.onClose(() => {
+    task.onClose((res: { code?: number; reason?: string }) => {
       if (generation !== this.generation) return
       this.cleanupTimers()
+      const code = res?.code ?? 0
+      const reason = res?.reason || ''
+      if (code) console.warn('[ws] closed', code, reason)
       if (this.manualClosed) {
         this.setStatus('disconnected')
+        return
+      }
+      // 会话不存在/已失效：不要无限重连，交给页面清理
+      if (code === 4404 || code === 4401 || code === 4403 || code === 1008) {
+        const payload = { code, reason }
+        this.setStatus('disconnected')
+        this.emit('session.invalid', payload, {
+          type: 'session.invalid',
+          data: payload
+        } as WsServerEvent)
         return
       }
       this.scheduleReconnect()

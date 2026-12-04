@@ -28,7 +28,7 @@ interface Props {
 
 export default function MarkdownView({ content, streaming }: Props) {
   const html = useMemo(() => {
-    const parsed = marked.parse(content || '', { async: false }) as string
+    const parsed = marked.parse(content || '') as string
     return streaming ? `${parsed}${CARET_HTML}` : parsed
   }, [content, streaming])
 
