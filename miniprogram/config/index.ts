@@ -64,6 +64,10 @@ export default defineConfig(async (merge) => {
       // 生产构建挂载在 /m/ 子路径下（部署方案 A）；开发态用根路径
       publicPath: isDev ? '/' : '/m/',
       staticDirectory: 'static',
+      // marked 使用 class 私有字段（#xxx），需交给 babel 转译以兼容旧版浏览器
+      compile: {
+        include: [path.resolve(__dirname, '..', 'node_modules/marked')]
+      },
       router: {
         // hash 路由，无需服务端做 SPA 回退配置
         mode: 'hash'
