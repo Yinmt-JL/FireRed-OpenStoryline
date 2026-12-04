@@ -20,6 +20,7 @@ build/
 dist/
 dist-h5/
 h5/
+web/h5/
 *.egg-info/
 *.egg
 pip-wheel-metadata/

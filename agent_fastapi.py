@@ -2299,7 +2299,8 @@ if os.path.isdir(NODE_MAP_DIR):
     app.mount("/node_map", StaticFiles(directory=NODE_MAP_DIR), name="node_map")
 
 # H5 端（Taro build:h5 产物），与 /api、/ws 同源部署，无需 CORS
-H5_DIR = os.path.join(ROOT_DIR, "h5")
+# 放在 web/h5 下：容器只挂载了 web 等子目录，根目录 h5 不会进入容器
+H5_DIR = os.path.join(WEB_DIR, "h5")
 if os.path.isdir(H5_DIR):
     app.mount("/m", StaticFiles(directory=H5_DIR, html=True), name="h5")
 
