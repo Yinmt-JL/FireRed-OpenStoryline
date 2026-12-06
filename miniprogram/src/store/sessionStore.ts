@@ -45,7 +45,7 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
 }
 
-const VIDEO_TOOL_PATTERN = /render_video|read_node_history/i
+const VIDEO_TOOL_PATTERN = /render_video/i
 
 function recordTime(raw: Record<string, any>): number {
   if (typeof raw?.createdAt === 'number') return raw.createdAt
