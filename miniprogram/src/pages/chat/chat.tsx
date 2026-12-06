@@ -118,9 +118,9 @@ export default function Chat() {
       wsClient.on('tool.end', (data) => {
         const payload = data as any
         const name = String(payload?.name || '')
-        // 只有最终渲染节点才产出成片；split_shots / search_media 等也会带
-        // preview_urls（上传或中间片段），不能显示「查看成片」
-        const isFinalRender = /render_video/i.test(name)
+        // 渲染节点，以及用 read_node_history 回查渲染节点取成片时，
+        // 都应显示「查看成片」；split_shots / search_media 等中间结果不显示。
+        const isFinalRender = /render_video|read_node_history/i.test(name)
         store.upsertTool({
           id: payload?.tool_call_id || payload?.name || 'tool',
           name: payload?.name || 'tool',

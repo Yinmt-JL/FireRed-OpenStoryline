@@ -133,12 +133,26 @@ def register(server: FastMCP, cfg: Settings) -> None:
         try:
             store = ArtifactStore(artifacts_dir=params.get('artifacts_dir', ".storyline/.server_cache"), session_id=session_id)
             meta, data = store.load_result(params['query_artifact_id'])
-            summary = "History information retrieved successfully"
+            summary_text = "History information retrieved successfully"
             isError = False
         except Exception as e:
             traceback_info = ''.join(traceback.format_exception(e))
-            summary = f"History read execution failed: {params['query_artifact_id']}\n {traceback_info}",
+            summary_text = f"History read execution failed: {params['query_artifact_id']}\n {traceback_info}"
             meta, data, isError = 'None', 'None', True
+
+        # 若读取的是渲染成片节点（render_video），把成片路径透出为 preview_urls，
+        # 使前端 read_node_history 工具卡片也能显示「查看成片」入口。
+        preview_urls = []
+        try:
+            node_id = str(getattr(meta, "node_id", "") or "")
+            meta_summary = getattr(meta, "summary", None)
+            if "render_video" in node_id.lower() and isinstance(meta_summary, dict):
+                preview_urls = [str(u) for u in (meta_summary.get("preview_urls") or [])]
+        except Exception:
+            preview_urls = []
+
+        node_summary.info_for_user(summary_text, preview_urls=preview_urls)
+        summary = node_summary.get_summary(params['query_artifact_id'])
 
         return {
             'artifact_id': params.get('artifact_id', store.generate_artifact_id(req_json_content['params'].get('name', 'read_node_history'))),
