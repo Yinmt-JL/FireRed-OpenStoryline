@@ -45,6 +45,48 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
 }
 
+const VIDEO_TOOL_PATTERN = /render_video/i
+
+function recordTime(raw: Record<string, any>): number {
+  if (typeof raw?.createdAt === 'number') return raw.createdAt
+  if (typeof raw?.ts === 'number') return raw.ts * 1000
+  return Date.now()
+}
+
+// 成片预览入口；summary 可能是对象，也可能是 JSON 字符串
+function extractPreviewUrls(summary: unknown): string[] {
+  if (!summary) return []
+  let value: unknown = summary
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return []
+    }
+  }
+  const raw = (value as { preview_urls?: unknown })?.preview_urls
+  return Array.isArray(raw)
+    ? raw.filter((item): item is string => typeof item === 'string')
+    : []
+}
+
+// 工具卡片只保留渲染必需的字段；详情字段（args/summary 原文）仅在内存态保留
+function normalizeToolRecord(raw: Record<string, any>): ToolCall {
+  const name = String(raw?.name || 'tool')
+  const state = String(raw?.state || '')
+  return {
+    id: String(raw?.tool_call_id || raw?.id || name),
+    name,
+    server: raw?.server ? String(raw.server) : undefined,
+    status: state === 'error' ? 'error' : state === 'complete' ? 'done' : 'running',
+    input: raw?.args,
+    output: raw?.summary ?? undefined,
+    detail: raw?.message ? String(raw.message) : undefined,
+    progress: typeof raw?.progress === 'number' ? raw.progress : undefined,
+    previews: VIDEO_TOOL_PATTERN.test(name) ? extractPreviewUrls(raw?.summary) : []
+  }
+}
+
 function normalizeSnapshot(snapshot: SessionSnapshot): ChatMessage[] {
   const source = Array.isArray(snapshot.messages)
     ? snapshot.messages
@@ -52,26 +94,68 @@ function normalizeSnapshot(snapshot: SessionSnapshot): ChatMessage[] {
       ? snapshot.history
       : []
 
-  return source
-    .map((item, index) => {
-      const raw = item as Record<string, any>
-      const role: ChatMessage['role'] =
-        raw?.role === 'user' ? 'user' : raw?.role === 'system' ? 'system' : 'assistant'
-      const content =
-        typeof raw?.content === 'string'
-          ? raw.content
-          : typeof raw?.content?.text === 'string'
-            ? raw.content.text
-            : ''
-      const ts = typeof raw?.ts === 'number' ? raw.ts : undefined
-      return {
+  const messages: ChatMessage[] = []
+  // 工具记录归入当前 turn 最近一条 assistant 气泡；没有则补一条占位
+  let lastAssistantIndex = -1
+
+  source.forEach((item, index) => {
+    const raw = item as Record<string, any>
+    const role = String(raw?.role || '')
+
+    if (role === 'tool') {
+      const tool = normalizeToolRecord(raw)
+      if (lastAssistantIndex >= 0) {
+        const target = messages[lastAssistantIndex]
+        messages[lastAssistantIndex] = {
+          ...target,
+          tools: [...(target.tools || []), tool]
+        }
+        return
+      }
+      messages.push({
+        id: raw?.id ?? `history-tool-${index}`,
+        role: 'assistant',
+        content: '',
+        createdAt: recordTime(raw),
+        streaming: false,
+        tools: [tool]
+      })
+      lastAssistantIndex = messages.length - 1
+      return
+    }
+
+    const content =
+      typeof raw?.content === 'string'
+        ? raw.content
+        : typeof raw?.content?.text === 'string'
+          ? raw.content.text
+          : ''
+
+    if (role === 'user') {
+      if (!content) return
+      messages.push({
         id: raw?.id ?? `history-${index}`,
-        role,
+        role: 'user',
         content,
-        createdAt: raw?.createdAt ?? (ts ? ts * 1000 : Date.now())
-      } as ChatMessage
+        createdAt: recordTime(raw)
+      })
+      lastAssistantIndex = -1
+      return
+    }
+
+    if (role !== 'assistant' || !content) return
+
+    messages.push({
+      id: raw?.id ?? `history-${index}`,
+      role: 'assistant',
+      content,
+      createdAt: recordTime(raw),
+      streaming: false
     })
-    .filter((message) => message.content)
+    lastAssistantIndex = messages.length - 1
+  })
+
+  return messages
 }
 
 interface SessionState {
