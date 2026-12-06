@@ -6,11 +6,22 @@ import { saveVideoToAlbum } from '../../utils/save-media'
 import { shortId } from '../../utils/format'
 import './preview.scss'
 
+function safeDecode(value?: string): string {
+  if (!value) return ''
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
 export default function Preview() {
   const router = useRouter()
   const sessionId = (router.params?.sessionId as string) || ''
   const mediaId = (router.params?.mediaId as string) || ''
-  const path = (router.params?.path as string) || ''
+  // Taro H5 的 router.params 不会自动解码（query-string decode:false），
+  // 这里先还原一次，避免再次 encode 造成双重编码导致后端路径校验 403。
+  const path = safeDecode(router.params?.path as string)
 
   const [saving, setSaving] = useState(false)
 
