@@ -42,7 +42,7 @@ class GenerateVoiceoverNode(BaseNode):
         "siliconflow": "_tts_siliconflow_sync",
     }
 
-    _DEFAULT_PROVIDER = "minimax"
+    _DEFAULT_PROVIDER = "siliconflow"
 
     MILLISECONDS_PER_SECOND = 1000.0
     _SAFE_MARGIN = 10

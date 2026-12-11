@@ -445,7 +445,7 @@ class ToolInterceptor:
             handler,
             tool_name_keyword="voiceover",
             context_attr="tts_config",
-            default_provider="minimax",
+            default_provider="siliconflow",
         )
 
     @staticmethod
