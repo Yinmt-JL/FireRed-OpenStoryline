@@ -37,6 +37,17 @@ SUBTITLE_MAX_WIDTH_RATIO: float = 0.90
 SUBTITLE_PADDING_X: int = 20
 SUBTITLE_PADDING_Y: int = 10
 
+# Text overlay baseline（悬浮文字：像素值按画布高度缩放，不套用字幕字号上下限）
+OVERLAY_FONT_SIZE_AT_BASE: int = 36
+OVERLAY_FONT_SIZE_MIN: int = 20
+OVERLAY_FONT_SIZE_MAX: int = 200
+OVERLAY_OFFSET_Y_AT_BASE: int = 80
+OVERLAY_STROKE_WIDTH: int = 3
+OVERLAY_STROKE_COLOR: Tuple[int, int, int, int] = (0, 0, 0, 255)
+OVERLAY_FONT_COLOR: Tuple[int, int, int, int] = (255, 215, 0, 255)
+OVERLAY_ANCHOR: str = "top-center"
+OVERLAY_DEFAULT_FONT_NAME: str = "PangMenZhengDaoBiaoTiTi"
+
 SOURCE_VIDEO_VOLUME_SCALE = 1.0
 TTS_VOLUME_SCALE: float = 2.0
 BGM_VOLUME_SCALE: float = 0.25

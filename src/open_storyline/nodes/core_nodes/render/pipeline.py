@@ -4,19 +4,37 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Tuple
 
 from open_storyline.nodes.node_state import NodeState
+from open_storyline.utils.color import parse_color
 
 from .audio import AudioTrackComposer
 from .composition import build_base_video_concat, final_duration_seconds
-from .constants import TEMP_DIRECTORY_PREFIX
+from .constants import (
+    OVERLAY_ANCHOR,
+    OVERLAY_FONT_COLOR,
+    OVERLAY_FONT_SIZE_AT_BASE,
+    OVERLAY_FONT_SIZE_MAX,
+    OVERLAY_FONT_SIZE_MIN,
+    OVERLAY_OFFSET_Y_AT_BASE,
+    OVERLAY_STROKE_COLOR,
+    OVERLAY_STROKE_WIDTH,
+    SUBTITLE_BASE_HEIGHT_PX,
+    TEMP_DIRECTORY_PREFIX,
+)
 from .export import write_video_file
 from .media_cache import MediaCache
 from .moviepy_compat import CompositeVideoClip
 from .options import RenderOptions
-from .text import FontResolver, PillowTextRenderer
-from .units import ClipScope, build_media_id_to_path_map, resolve_output_canvas_size
+from .text import FontResolver, PillowTextRenderer, TextPlacement, TextStyle
+from .units import (
+    ClipScope,
+    build_media_id_to_path_map,
+    clamp_int,
+    milliseconds_to_seconds,
+    resolve_output_canvas_size,
+)
 
 
 class RenderVideoPipeline:
@@ -36,6 +54,7 @@ class RenderVideoPipeline:
 
         video_items = tracks.get("video", []) or []
         subtitle_items = tracks.get("subtitles", []) or []
+        overlay_items = tracks.get("text_overlays", []) or inputs.get("text_overlays", []) or []
         voiceover_items = tracks.get("voiceover", []) or []
         bgm_items = tracks.get("bgm", []) or []
 
@@ -56,11 +75,8 @@ class RenderVideoPipeline:
             bg_color=options.bg_color,
         )
 
-        font_name = (
-            options.text_rec[0].get("font_name")
-            if len(options.text_rec) > 0
-            else None
-        )
+        text_rec = options.text_rec[0] if options.text_rec else {}
+        font_name = text_rec.get("font_name")
         text_renderer = PillowTextRenderer(self._font_resolver)
         audio_composer = AudioTrackComposer(cache=cache)
 
@@ -104,10 +120,20 @@ class RenderVideoPipeline:
                 for clip in subtitle_clips:
                     scope.track(clip)
 
-                if subtitle_clips:
-                    final_clip = CompositeVideoClip([base_clip, *subtitle_clips]).with_duration(
-                        final_duration_s
-                    )
+                overlay_clips = self._build_overlay_clips(
+                    overlay_items,
+                    canvas_size=output_canvas_size,
+                    default_font=font_name,
+                    text_rec=text_rec,
+                    renderer=text_renderer,
+                )
+                for clip in overlay_clips:
+                    scope.track(clip)
+
+                if subtitle_clips or overlay_clips:
+                    final_clip = CompositeVideoClip(
+                        [base_clip, *subtitle_clips, *overlay_clips]
+                    ).with_duration(final_duration_s)
                 else:
                     final_clip = base_clip
 
@@ -155,3 +181,62 @@ class RenderVideoPipeline:
         finally:
             scope.close()
             cache.close()
+
+    def _build_overlay_clips(
+        self,
+        overlay_items: List[Dict[str, Any]],
+        *,
+        canvas_size: Tuple[int, int],
+        default_font: Any,
+        text_rec: Dict[str, Any],
+        renderer: PillowTextRenderer,
+    ) -> List[Any]:
+        """把 text_overlays 轨映射成文字 clip，字体/颜色/字号支持条目级覆盖。"""
+        if not overlay_items:
+            return []
+
+        canvas_h = canvas_size[1]
+        scale = (canvas_h / SUBTITLE_BASE_HEIGHT_PX) if canvas_h > 0 else 1.0
+        default_font_size = clamp_int(
+            OVERLAY_FONT_SIZE_AT_BASE * scale, OVERLAY_FONT_SIZE_MIN, OVERLAY_FONT_SIZE_MAX
+        )
+        default_offset_y = int(OVERLAY_OFFSET_Y_AT_BASE * scale)
+        default_stroke_width = clamp_int(OVERLAY_STROKE_WIDTH * scale, 0, 8)
+
+        overlay_font = text_rec.get("overlay_font_name") or default_font
+        overlay_color = parse_color(text_rec.get("overlay_font_color")) or OVERLAY_FONT_COLOR
+
+        clips: List[Any] = []
+        for item in overlay_items:
+            timeline_window = item.get("timeline_window") or {}
+            style = TextStyle(
+                font_name=item.get("font_name") or overlay_font,
+                font_size=int(item.get("font_size") or default_font_size),
+                color=parse_color(item.get("color")) or overlay_color,
+                stroke_width=(
+                    int(item["stroke_width"])
+                    if item.get("stroke_width") is not None
+                    else default_stroke_width
+                ),
+                stroke_color=parse_color(item.get("stroke_color")) or OVERLAY_STROKE_COLOR,
+                bg_color=parse_color(item.get("bg_color")),
+            )
+            offset_y = item.get("offset_y")
+            placement = TextPlacement(
+                anchor=item.get("anchor") or OVERLAY_ANCHOR,
+                offset_x=int(item.get("offset_x") or 0),
+                offset_y=int(offset_y) if offset_y is not None else default_offset_y,
+            )
+
+            clip = renderer.render_item(
+                str(item.get("text", "")),
+                start_s=milliseconds_to_seconds(timeline_window.get("start", 0.0)),
+                end_s=milliseconds_to_seconds(timeline_window.get("end", 0.0)),
+                canvas_size=canvas_size,
+                style=style,
+                placement=placement,
+            )
+            if clip is not None:
+                clips.append(clip)
+
+        return clips

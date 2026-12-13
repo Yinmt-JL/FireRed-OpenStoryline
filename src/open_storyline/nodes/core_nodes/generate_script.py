@@ -18,7 +18,7 @@ class GenerateScriptNode(BaseNode):
         node_kind="generate_script",
         require_prior_kind=['split_shots','group_clips','understand_clips'],
         default_require_prior_kind=['split_shots','group_clips'],
-        next_available_node=['generate_voiceover'],
+        next_available_node=['generate_voiceover', 'generate_text_overlay'],
     )
 
     input_schema = GenerateScriptInput

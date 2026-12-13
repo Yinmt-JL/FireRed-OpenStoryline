@@ -62,8 +62,9 @@ class TimelinePlanner:
         voiceovers: List[Dict[str, Any]],
         background_music: Optional[Dict[str, Any]],
         use_beats: bool,
+        text_overlays: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        """Plan full timeline tracks: video/subtitles/voiceover/bgm."""
+        """Plan full timeline tracks: video/subtitles/text_overlays/voiceover/bgm."""
         media_by_media_id = self._build_item_index(media, id_key="media_id")
         clips_by_clip_id = self._build_item_index(clips, id_key="clip_id")
         script_by_group_id = self._build_item_index(group_scripts, id_key="group_id")
@@ -91,6 +92,9 @@ class TimelinePlanner:
 
         voiceover_segments = self._build_voiceover_track(groups=groups, group_states=group_states)
         subtitle_segments = self._build_subtitle_track(groups=groups, group_states=group_states)
+        text_overlay_segments = self._build_text_overlay_track(
+            overlays=text_overlays or [], group_states=group_states
+        )
         bgm_segments = self._build_bgm_track(
             background_music=background_music,
             total_duration_ms=total_duration_ms,
@@ -101,6 +105,7 @@ class TimelinePlanner:
             "tracks": {
                 "video": video_segments,
                 "subtitles": subtitle_segments,
+                "text_overlays": text_overlay_segments,
                 "voiceover": voiceover_segments,
                 "bgm": bgm_segments,
             }
@@ -415,6 +420,65 @@ class TimelinePlanner:
                 )
 
         return subtitle_segments
+
+    def _build_text_overlay_track(
+        self,
+        *,
+        overlays: List[Dict[str, Any]],
+        group_states: Mapping[str, Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """把悬浮文字内容映射到时间轴：有显式时间窗用显式值，否则取 group 的起止时间。"""
+        overlay_segments: List[Dict[str, Any]] = []
+
+        for item in overlays:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+
+            group_id = self._to_str_id(item.get("group_id", ""))
+            start_ms = end_ms = 0
+            timeline_window = item.get("timeline_window")
+            if isinstance(timeline_window, dict):
+                try:
+                    start_ms = int(timeline_window.get("start", 0))
+                    end_ms = int(timeline_window.get("end", 0))
+                except (TypeError, ValueError):
+                    start_ms = end_ms = 0
+
+            if end_ms <= start_ms:
+                state = group_states.get(group_id)
+                if not state:
+                    continue
+                start_ms = int(state.get("start", 0))
+                end_ms = int(state.get("end", 0))
+            if end_ms <= start_ms:
+                continue
+
+            segment: Dict[str, Any] = {
+                "text": text,
+                "timeline_window": {"start": start_ms, "end": end_ms},
+            }
+            if group_id:
+                segment["group_id"] = group_id
+            for key in (
+                "anchor",
+                "offset_x",
+                "offset_y",
+                "font_name",
+                "font_size",
+                "color",
+                "stroke_width",
+                "stroke_color",
+                "bg_color",
+            ):
+                if item.get(key) is not None:
+                    segment[key] = item[key]
+
+            overlay_segments.append(segment)
+
+        return overlay_segments
 
     def _build_bgm_track(
         self,
@@ -862,13 +926,13 @@ class PlanTimelineNode(BaseNode):
     meta = NodeMeta(
         name="plan_timeline",
         description=(
-            "Create a coherent timeline by arranging video clips, subtitles, voice-over, and background music. "
-            "Required: load_media. Optional: generate_script, detect_highlights, select_BGM, generate_voiceover"
+            "Create a coherent timeline by arranging video clips, subtitles, text overlays, voice-over, and background music. "
+            "Required: load_media. Optional: generate_script, generate_text_overlay, detect_highlights, select_BGM, generate_voiceover"
         ),
         node_id="plan_timeline",
         node_kind="plan_timeline",
-        require_prior_kind=["load_media", "split_shots", "group_clips", "generate_script", "tts", "music_rec"],
-        default_require_prior_kind=["load_media", "split_shots", "group_clips", "generate_script", "tts", "music_rec"],
+        require_prior_kind=["load_media", "split_shots", "group_clips", "generate_script", "text_overlay", "tts", "music_rec"],
+        default_require_prior_kind=["load_media", "split_shots", "group_clips", "generate_script", "text_overlay", "tts", "music_rec"],
         next_available_node=["render_video"],
     )
 
@@ -893,6 +957,20 @@ class PlanTimelineNode(BaseNode):
         background_music = (inputs.get("music_rec") or {}).get("bgm")  # Optional dict
         use_beats = inputs.get("use_beats", False)
 
+        provided_overlays = inputs.get("text_overlays", []) or []
+        generated_overlays = (inputs.get("generate_text_overlay") or {}).get(
+            "text_overlays", []
+        ) or []
+        # 用户显式提供的条目优先，同一 group 不再重复生成。
+        provided_group_ids = {
+            item.get("group_id") for item in provided_overlays if isinstance(item, dict) and item.get("group_id")
+        }
+        generated_overlays = [
+            item
+            for item in generated_overlays
+            if isinstance(item, dict) and item.get("group_id") not in provided_group_ids
+        ]
+
         result = self.planner.plan(
             media=media,
             clips=clips,
@@ -901,7 +979,9 @@ class PlanTimelineNode(BaseNode):
             voiceovers=voiceovers,
             background_music=background_music,
             use_beats=use_beats,
+            text_overlays=generated_overlays,
         )
+        result["tracks"]["text_overlays"] = list(provided_overlays) + result["tracks"]["text_overlays"]
 
         node_state.node_summary.info_for_user("时间线组织成功")
         return result

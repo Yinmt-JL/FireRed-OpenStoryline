@@ -1,5 +1,7 @@
 from typing import Dict, List, Literal, Any, Annotated, Optional, Union, ClassVar, Type, Tuple
-from pydantic import BaseModel, Field, model_validator, constr, conlist
+from pydantic import BaseModel, Field, field_validator, model_validator, constr, conlist
+
+from open_storyline.utils.color import parse_color
 
 
 class VideoMetadata(BaseModel):
@@ -164,9 +166,46 @@ class VoiceoverTrack(BaseModel):
     timeline_window: TimeWindow
 
 
+class TextOverlayTrack(BaseModel):
+    """Floating text overlay rendered above subtitles."""
+
+    text: str = Field(..., description="Overlay text content")
+    timeline_window: TimeWindow = Field(..., description="Display window on the timeline")
+    anchor: str = Field(
+        default="top-center",
+        description="Nine-grid anchor: top/center/bottom + left/center/right",
+    )
+    offset_x: int = Field(default=0, description="Horizontal offset in pixels from the anchored edge")
+    offset_y: int = Field(default=80, description="Vertical offset in pixels from the anchored edge")
+    font_name: Optional[str] = Field(default=None, description="Font name; falls back to the overlay/subtitle font")
+    font_size: Optional[int] = Field(default=None, description="Font size in pixels; falls back to a canvas-scaled default")
+    color: Optional[Union[Tuple[int, int, int, int], str]] = Field(
+        default=None, description="Fill color: RGBA tuple or #RRGGBB(#RRGGBBAA) string"
+    )
+    stroke_width: int = Field(default=3, description="Text stroke width in pixels")
+    stroke_color: Union[Tuple[int, int, int, int], str] = Field(
+        default=(0, 0, 0, 255), description="Stroke color: RGBA tuple or hex string"
+    )
+    bg_color: Optional[Union[Tuple[int, int, int, int], str]] = Field(
+        default=None, description="Optional background block color: RGBA tuple or hex string"
+    )
+
+    @field_validator("color", "bg_color", "stroke_color", mode="before")
+    @classmethod
+    def _normalize_color(cls, value: Any) -> Any:
+        """允许 hex 字符串并统一转换成 RGBA 元组。"""
+        if isinstance(value, str):
+            parsed = parse_color(value)
+            if parsed is None:
+                raise ValueError(f"Invalid color: {value}")
+            return parsed
+        return value
+
+
 class TimelineTracks(BaseModel):
     video: List[ClipTrack] = Field(default_factory=list)
     subtitles: List[SubtitleTrack] = Field(default_factory=list)
+    text_overlays: List[TextOverlayTrack] = Field(default_factory=list)
     voiceover: List[VoiceoverTrack] = Field(default_factory=list)
     bgm: List[BgmTrack] = Field(default_factory=list)
 
@@ -277,6 +316,19 @@ class GenerateScriptInput(BaseModel):
 class GenerateScriptOutput(BaseModel):
     group_scripts: List[GroupScript]
     title: Optional[str]
+
+
+class GenerateTextOverlayInput(BaseInput):
+    user_request: Annotated[str, Field(default="", description="User's requirements for floating text overlays.")]
+    enable_text_overlays: Optional[bool] = Field(
+        default=None,
+        description="False disables overlays; any other value generates when the node is invoked",
+    )
+    text_overlays: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="User-provided overlays passed through unchanged; when non-empty no LLM call is made",
+    )
+    max_overlays: Annotated[int, Field(default=3, description="Maximum number of generated overlays")]
 
 
 class GenerateVoiceoverInput(BaseInput):
@@ -431,6 +483,14 @@ class RecommendTextInput(BaseInput):
             )
         )
     ] = {}
+    overlay_font_name: Optional[str] = Field(
+        default=None,
+        description="Optional font for floating text overlays; when unset a font distinct from the subtitle font is chosen",
+    )
+    overlay_font_color: Optional[Union[Tuple[int, int, int, int], str]] = Field(
+        default=None,
+        description="Optional color for floating text overlays (RGBA tuple or hex string); when unset it is derived from user_request or the default accent color",
+    )
 
 class RecommendTextOutput(BaseInput):
     ...
@@ -440,6 +500,13 @@ class PlanTimelineInput(BaseInput):
     is_speech_rough_cut: Annotated[bool, Field(default=False, description="Whether the input clips are from speech rough cut, which affects the default timeline strategy selection")] 
     is_ai_transition: Annotated[bool, Field(default=False, description="Whether to build a minimal AI transition timeline by concatenating clips in order without subtitles, voiceover, cutting, or speed changes")]
     image_duration_ms: Annotated[int, Field(default=3000, description="Default duration for image clips in milliseconds when using the AI transition timeline branch")]
+    text_overlays: Annotated[
+        List[Dict[str, Any]],
+        Field(
+            default_factory=list,
+            description="Optional floating text overlays passed through unchanged to the timeline text_overlays track",
+        ),
+    ]
 
 class PlanTimelineAITransitionInput(BaseInput):
     image_duration_ms: Annotated[int, Field(default=3000, description="Default duration for image clips in milliseconds")]

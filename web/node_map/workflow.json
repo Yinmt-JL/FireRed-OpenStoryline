@@ -290,6 +290,7 @@
       ],
       "next_nodes": [
         "generate_voiceover",
+        "generate_text_overlay",
         "recommend_text"
       ],
       "input_schema": [
@@ -327,6 +328,63 @@
           "name": "title",
           "type": "Optional[String]",
           "description": "Optional generated title"
+        }
+      ]
+    },
+    {
+      "id": "generate_text_overlay",
+      "name": "Generate Text Overlay",
+      "kind": "text_overlay",
+      "pro": false,
+      "description": "Generate floating text overlay content only when the user explicitly asks for it; user-provided overlays pass through unchanged without an LLM call.",
+      "dependencies": [
+        "generate_script"
+      ],
+      "next_nodes": [
+        "plan_timeline"
+      ],
+      "input_schema": [
+        {
+          "name": "mode",
+          "type": "Enum",
+          "options": [
+            "auto",
+            "skip",
+            "default"
+          ],
+          "description": "auto: generate only when the user explicitly asks; skip: disable overlays; default: pass through user-provided overlays only",
+          "default": "auto"
+        },
+        {
+          "name": "user_request",
+          "type": "String",
+          "description": "User's requirements for floating text overlays.",
+          "default": ""
+        },
+        {
+          "name": "enable_text_overlays",
+          "type": "Optional[Boolean]",
+          "description": "False disables overlays; any other value generates when the node is invoked.",
+          "default": null
+        },
+        {
+          "name": "text_overlays",
+          "type": "List[Dict]",
+          "description": "User-provided overlays passed through unchanged; when non-empty no LLM call is made.",
+          "default": []
+        },
+        {
+          "name": "max_overlays",
+          "type": "Integer",
+          "description": "Maximum number of generated overlays.",
+          "default": 3
+        }
+      ],
+      "output_schema": [
+        {
+          "name": "text_overlays",
+          "type": "List[TextOverlayTrack]",
+          "description": "Overlay text content with group_id references; timeline windows are filled by plan_timeline."
         }
       ]
     },
@@ -558,6 +616,7 @@
       "dependencies": [
         "group_clips",
         "generate_script",
+        "generate_text_overlay",
         "generate_voiceover",
         "select_bgm"
       ],

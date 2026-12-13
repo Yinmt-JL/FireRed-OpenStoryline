@@ -353,8 +353,8 @@ class PlanTimelineProNode(BaseNode):
         ),
         node_id="plan_timeline_pro",
         node_kind="plan_timeline",
-        require_prior_kind=["split_shots", "speech_rough_cut", "group_clips", "generate_ai_transition", "generate_script", "tts", "music_rec"],
-        default_require_prior_kind=["split_shots", "group_clips", "generate_ai_transition", "generate_script", "tts", "music_rec"],
+        require_prior_kind=["split_shots", "speech_rough_cut", "group_clips", "generate_ai_transition", "generate_script", "text_overlay", "tts", "music_rec"],
+        default_require_prior_kind=["split_shots", "group_clips", "generate_ai_transition", "generate_script", "text_overlay", "tts", "music_rec"],
         next_available_node=["render_video"],
     )
     
@@ -546,14 +546,108 @@ class PlanTimelineProNode(BaseNode):
                     "path": music_info.get("path", 0)
                 })
         
+        # Text overlay track: resolve group_id to the group's timeline window.
+        group_windows: Dict[str, Dict[str, int]] = {}
+        for segment in video:
+            group_id = segment.get("group_id")
+            window = segment.get("timeline_window") or {}
+            if not group_id or "start" not in window or "end" not in window:
+                continue
+            start_ms = int(window["start"])
+            end_ms = int(window["end"])
+            if end_ms <= start_ms:
+                continue
+            current = group_windows.get(group_id)
+            if current is None:
+                group_windows[group_id] = {"start": start_ms, "end": end_ms}
+            else:
+                current["start"] = min(current["start"], start_ms)
+                current["end"] = max(current["end"], end_ms)
+
+        provided_overlays = inputs.get("text_overlays", []) or []
+        generated_overlays = (inputs.get("generate_text_overlay") or {}).get(
+            "text_overlays", []
+        ) or []
+        provided_group_ids = {
+            item.get("group_id")
+            for item in provided_overlays
+            if isinstance(item, dict) and item.get("group_id")
+        }
+        text_overlays = self._build_text_overlay_track(provided_overlays, group_windows)
+        text_overlays += self._build_text_overlay_track(
+            [
+                item
+                for item in generated_overlays
+                if not (isinstance(item, dict) and item.get("group_id") in provided_group_ids)
+            ],
+            group_windows,
+        )
+
         # Merge all tracks
         tracks = {
             "video": video,
             "subtitles": subtitles,
+            "text_overlays": text_overlays,
             "voiceover": voiceover,
             "bgm": bgm,
         }
         return {"tracks": tracks}
+
+    def _build_text_overlay_track(
+        self,
+        items: List[Dict[str, Any]],
+        group_windows: Dict[str, Dict[str, int]],
+    ) -> List[Dict[str, Any]]:
+        """把悬浮文字条目映射到时间轴：显式时间窗优先，否则取所属 group 的起止时间。"""
+        overlays: List[Dict[str, Any]] = []
+
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+
+            start_ms = end_ms = 0
+            window = item.get("timeline_window")
+            if isinstance(window, dict):
+                try:
+                    start_ms = int(window.get("start", 0))
+                    end_ms = int(window.get("end", 0))
+                except (TypeError, ValueError):
+                    start_ms = end_ms = 0
+
+            if end_ms <= start_ms:
+                group_window = group_windows.get(str(item.get("group_id") or ""))
+                if not group_window:
+                    continue
+                start_ms = group_window["start"]
+                end_ms = group_window["end"]
+            if end_ms <= start_ms:
+                continue
+
+            segment: Dict[str, Any] = {
+                "text": text,
+                "timeline_window": {"start": start_ms, "end": end_ms},
+            }
+            for key in (
+                "group_id",
+                "anchor",
+                "offset_x",
+                "offset_y",
+                "font_name",
+                "font_size",
+                "color",
+                "stroke_width",
+                "stroke_color",
+                "bg_color",
+            ):
+                if item.get(key) is not None:
+                    segment[key] = item[key]
+
+            overlays.append(segment)
+
+        return overlays
     
     def _parse_input(self, node_state: NodeState, inputs, **kwargs):
         

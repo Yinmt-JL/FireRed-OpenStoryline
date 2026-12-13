@@ -115,6 +115,7 @@ class PlanTimelineAITransitionNode(BaseNode):
             "tracks": {
                 "video": video_segments,
                 "subtitles": [],
+                "text_overlays": [],
                 "voiceover": [],
                 "bgm": bgm_segments,
             }
