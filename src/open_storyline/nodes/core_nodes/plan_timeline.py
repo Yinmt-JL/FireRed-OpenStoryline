@@ -958,9 +958,10 @@ class PlanTimelineNode(BaseNode):
         use_beats = inputs.get("use_beats", False)
 
         provided_overlays = inputs.get("text_overlays", []) or []
-        generated_overlays = (inputs.get("generate_text_overlay") or {}).get(
-            "text_overlays", []
-        ) or []
+        # 拦截器按 node_kind 注入依赖，新节点的 kind 是 text_overlay。
+        generated_overlays = (
+            inputs.get("text_overlay") or inputs.get("generate_text_overlay") or {}
+        ).get("text_overlays", []) or []
         # 用户显式提供的条目优先，同一 group 不再重复生成。
         provided_group_ids = {
             item.get("group_id") for item in provided_overlays if isinstance(item, dict) and item.get("group_id")
@@ -979,9 +980,8 @@ class PlanTimelineNode(BaseNode):
             voiceovers=voiceovers,
             background_music=background_music,
             use_beats=use_beats,
-            text_overlays=generated_overlays,
+            text_overlays=provided_overlays + generated_overlays,
         )
-        result["tracks"]["text_overlays"] = list(provided_overlays) + result["tracks"]["text_overlays"]
 
         node_state.node_summary.info_for_user("时间线组织成功")
         return result

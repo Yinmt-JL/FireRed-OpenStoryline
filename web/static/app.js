@@ -4337,7 +4337,7 @@ new App().bootstrap();
    Persist sidebar config across refresh (keys, base_url, etc.)
    ========================================================= */
 
-const __OS_PERSIST_STORAGE = window.sessionStorage; // <- 改成 localStorage 即可“关浏览器也还在”
+const __OS_PERSIST_STORAGE = window.localStorage; // localStorage：关浏览器/换标签页后配置仍然保留
 const __OS_PERSIST_KEY = "openstoryline_user_config_v1";
 
 function __osSafeParseJson(s, fallback) {

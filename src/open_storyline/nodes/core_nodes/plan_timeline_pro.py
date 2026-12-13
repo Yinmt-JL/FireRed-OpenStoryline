@@ -564,24 +564,7 @@ class PlanTimelineProNode(BaseNode):
                 current["start"] = min(current["start"], start_ms)
                 current["end"] = max(current["end"], end_ms)
 
-        provided_overlays = inputs.get("text_overlays", []) or []
-        generated_overlays = (inputs.get("generate_text_overlay") or {}).get(
-            "text_overlays", []
-        ) or []
-        provided_group_ids = {
-            item.get("group_id")
-            for item in provided_overlays
-            if isinstance(item, dict) and item.get("group_id")
-        }
-        text_overlays = self._build_text_overlay_track(provided_overlays, group_windows)
-        text_overlays += self._build_text_overlay_track(
-            [
-                item
-                for item in generated_overlays
-                if not (isinstance(item, dict) and item.get("group_id") in provided_group_ids)
-            ],
-            group_windows,
-        )
+        text_overlays = self._merge_text_overlays(timeline_source_data, group_windows)
 
         # Merge all tracks
         tracks = {
@@ -592,6 +575,36 @@ class PlanTimelineProNode(BaseNode):
             "bgm": bgm,
         }
         return {"tracks": tracks}
+
+    def _merge_text_overlays(
+        self,
+        timeline_source_data: Dict[str, Any],
+        group_windows: Dict[str, Dict[str, int]],
+    ) -> List[Dict[str, Any]]:
+        """合并用户提供与节点生成的悬浮文字，并统一补上时间窗。"""
+        provided_overlays = timeline_source_data.get("text_overlays", []) or []
+        # 拦截器按 node_kind 注入依赖，新节点的 kind 是 text_overlay。
+        generated_overlays = (
+            timeline_source_data.get("text_overlay")
+            or timeline_source_data.get("generate_text_overlay")
+            or {}
+        ).get("text_overlays", []) or []
+        provided_group_ids = {
+            item.get("group_id")
+            for item in provided_overlays
+            if isinstance(item, dict) and item.get("group_id")
+        }
+
+        overlays = self._build_text_overlay_track(provided_overlays, group_windows)
+        overlays += self._build_text_overlay_track(
+            [
+                item
+                for item in generated_overlays
+                if not (isinstance(item, dict) and item.get("group_id") in provided_group_ids)
+            ],
+            group_windows,
+        )
+        return overlays
 
     def _build_text_overlay_track(
         self,
