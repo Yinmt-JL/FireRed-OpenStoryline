@@ -38,7 +38,7 @@ SUBTITLE_PADDING_X: int = 20
 SUBTITLE_PADDING_Y: int = 10
 
 # Text overlay baseline（悬浮文字：像素值按画布高度缩放，不套用字幕字号上下限）
-OVERLAY_FONT_SIZE_AT_BASE: int = 36
+OVERLAY_FONT_SIZE_AT_BASE: int = 60
 OVERLAY_FONT_SIZE_MIN: int = 20
 OVERLAY_FONT_SIZE_MAX: int = 200
 OVERLAY_OFFSET_Y_AT_BASE: int = 80
