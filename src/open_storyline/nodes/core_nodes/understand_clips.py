@@ -8,6 +8,9 @@ from open_storyline.nodes.node_state import NodeState
 from open_storyline.nodes.node_schema import UnderstandClipsInput
 from open_storyline.utils.register import NODE_REGISTRY
 
+# 单个片段理解请求的并发上限，避免一次性向 VLM 打满请求
+UNDERSTAND_CLIPS_MAX_CONCURRENCY = 4
+
 @NODE_REGISTRY.register()
 class UnderstandClipsNode(BaseNode):
     """
@@ -61,109 +64,111 @@ class UnderstandClipsNode(BaseNode):
         user_prompt = get_prompt("understand_clips.user_detail", lang=node_state.lang)
 
 
-        clip_captions: list[dict[str, Any]] = []
+        # 片段之间彼此独立：用信号量限制并发度后并行请求 VLM
+        semaphore = asyncio.Semaphore(UNDERSTAND_CLIPS_MAX_CONCURRENCY)
 
-        for clip in clips or []:
-            clip_id = str(clip.get("clip_id", "") or "").strip() or "(unknown_clip)"
-            kind = str(clip.get("kind", "") or "").strip().lower()
-            src = clip.get("source_ref") or {}
+        async def describe_clip(clip: dict[str, Any]) -> dict[str, Any]:
+            async with semaphore:
+                clip_id = str(clip.get("clip_id", "") or "").strip() or "(unknown_clip)"
+                kind = str(clip.get("kind", "") or "").strip().lower()
+                src = clip.get("source_ref") or {}
 
-            media_id = str(src.get("media_id", "") or "")
-            media_item = load_media.get(media_id)
+                media_id = str(src.get("media_id", "") or "")
+                media_item = load_media.get(media_id)
 
-            out_item: dict[str, Any] = {
-                "clip_id": clip_id,
-            }
-            
-            if not media_item:
-                out_item["caption"] = f"Error: Media not found for media_id={media_id}"
-                clip_captions.append(out_item)
-                continue
+                out_item: dict[str, Any] = {
+                    "clip_id": clip_id,
+                }
 
-            path = str(media_item.get("path", "") or "").strip()
-            if not path:
-                out_item["caption"] = f"Error: No path specified for media_id={media_id}"
-                clip_captions.append(out_item)
-                continue
+                if not media_item:
+                    out_item["caption"] = f"Error: Media not found for media_id={media_id}"
+                    return out_item
 
-            # 组装 media
-            media: list[Any] = []
+                path = str(media_item.get("path", "") or "").strip()
+                if not path:
+                    out_item["caption"] = f"Error: No path specified for media_id={media_id}"
+                    return out_item
 
-            if kind == "image":
-                media = [{"path": path}]
+                # 组装 media
+                media: list[Any] = []
 
-            elif kind == "video":
-                in_sec = _safe_float(src.get("start", 0) / 1000.0, 0.0)
+                if kind == "image":
+                    media = [{"path": path}]
 
-                if src.get("end") is not None:
-                    out_sec = _safe_float(src.get("end", 0) / 1000.0, in_sec)
+                elif kind == "video":
+                    in_sec = _safe_float(src.get("start", 0) / 1000.0, 0.0)
+
+                    if src.get("end") is not None:
+                        out_sec = _safe_float(src.get("end", 0) / 1000.0, in_sec)
+                    else:
+                        dur = _safe_float(src.get("duration", 0.0), 0.0)
+                        out_sec = in_sec + max(0.0, dur)
+
+                    if out_sec <= in_sec:
+                        out_sec = in_sec + 0.1
+
+                    media = [{
+                        "path": path,
+                        "in_sec": in_sec,
+                        "out_sec": out_sec,
+                    }]
                 else:
-                    dur = _safe_float(src.get("duration", 0.0), 0.0)
-                    out_sec = in_sec + max(0.0, dur)
-                
-                if out_sec <= in_sec:
-                    out_sec = in_sec + 0.1
+                    out_item["caption"] = f"Error: Clip kind not supported: {kind}"
+                    return out_item
 
-                media = [{
-                    "path": path,
-                    "in_sec": in_sec,
-                    "out_sec": out_sec,
-                }]
-            else:
-                out_item["caption"] = f"Error: Clip kind not supported: {kind}"
-                clip_captions.append(out_item)
-                continue
-    
-            max_retries = 2
-            raw = None
-            last_exc: Exception | None = None
+                max_retries = 2
+                raw = None
+                last_exc: Exception | None = None
 
-            for attempt in range(max_retries + 1):
+                for attempt in range(max_retries + 1):
+                    try:
+                        raw = await llm.complete(
+                            system_prompt=system_prompt,
+                            user_prompt=user_prompt,
+                            media=media,
+                            temperature=0.3,
+                            top_p=0.9,
+                            max_tokens=2048,
+                            model_preferences=None,
+                        )
+                        if raw is not None:
+                            last_exc = None
+                            break
+                    except Exception as e:
+                        last_exc = e
+
+                    if attempt < max_retries:
+                        await asyncio.sleep(0.3 * (attempt + 1))
+
+                if raw is None:
+                    out_item["caption"] = "Error: VLM request failed"
+                    out_item["aes_score"] = -1.0
+                    node_state.node_summary.add_error(repr(last_exc))
+                    return out_item
+
                 try:
-                    raw = await llm.complete(
-                        system_prompt=system_prompt,
-                        user_prompt=user_prompt,
-                        media=media,
-                        temperature=0.3,
-                        top_p=0.9,
-                        max_tokens=2048,
-                        model_preferences=None,
-                    )
-                    if raw is not None:
-                        last_exc = None
-                        break
-                except Exception as e:
-                    last_exc = e
+                    obj = parse_json_dict(raw)
+                except:
+                    text = (raw or "").strip()
+                    out_item["caption"] = text if text else "Error: Unable to parse model output"
+                    return out_item
 
-                if attempt < max_retries:
-                    await asyncio.sleep(0.3 * (attempt + 1))
+                out_item["caption"] = str(obj.get("caption", "") or "").strip()
+                try:
+                    raw_score = obj.get("aes_score")
+                    out_item["aes_score"] = float(str(raw_score).strip())
+                except (ValueError, TypeError, AttributeError):
+                    # If the conversion fails (such as "abc", None, "nan", etc.), assign the value -1.0
+                    out_item["aes_score"] = -1.0
+                out_item["source_ref"] = {
+                    "media_id": clip.get("source_ref", {}).get("media_id", ""),
+                }
+                return out_item
 
-            if raw is None:
-                out_item["caption"] = "Error: VLM request failed"
-                out_item["aes_score"] = -1.0
-                node_state.node_summary.add_error(repr(last_exc))
-                clip_captions.append(out_item)
-                continue
-
-            try:
-                obj = parse_json_dict(raw)
-            except:
-                text = (raw or "").strip()
-                out_item["caption"] = text if text else "Error: Unable to parse model output"
-                clip_captions.append(out_item)
-                continue
-
-            out_item["caption"] = str(obj.get("caption", "") or "").strip()
-            try:
-                raw_score = obj.get("aes_score")
-                out_item["aes_score"] = float(str(raw_score).strip())
-            except (ValueError, TypeError, AttributeError):
-                # If the conversion fails (such as "abc", None, "nan", etc.), assign the value -1.0
-                out_item["aes_score"] = -1.0
-            out_item["source_ref"] = {
-                "media_id": clip.get("source_ref", {}).get("media_id", ""),
-            }
-            clip_captions.append(out_item)
+        # gather 按输入顺序返回，clip_captions 的顺序与 clips 保持一致
+        clip_captions: list[dict[str, Any]] = list(
+            await asyncio.gather(*(describe_clip(clip) for clip in (clips or [])))
+        )
 
         desc_lines: list[str] = []
         for desc in clip_captions:
